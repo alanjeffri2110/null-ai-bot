@@ -43,7 +43,7 @@ def pick_keys():return random.choice(KEY_PAIRS)
 def _session_key():
     try:user=getpass.getuser()
     except Exception:user=''
-    return hashlib.sha256((platform.node()+user+'NULL_SESSION_SALT_v1').encode('utf-8','ignore')).digest()[:32]
+    return hashlib.sha256((platform.node()+user+'WZRD_SESSION_SALT_v1').encode('utf-8','ignore')).digest()[:32]
 def _encrypt_session(payload):
     key=_session_key();nonce=get_random_bytes(12)
     cipher=AES.new(key,AES.MODE_GCM,nonce=nonce)
@@ -87,8 +87,8 @@ class Ctx:
               'x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,'x-urlpath':path,
               'user-agent':'okhttp/4.12.0'}
         if auth:hdrs.update({'userid':self.uid or '','access-token':self.token or '',
-                             'manufacturer':'NULL_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
-                             'brand':'NULL','model':'NULL','devicemodel':'NULL'})
+                             'manufacturer':'WZRD_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
+                             'brand':'WZRD','model':'2412DPC0AG','devicemodel':'2412DPC0AG'})
         if bs:hdrs['content-type']='application/json; charset=UTF-8'
         q='&'.join(f'{k}={v}'for k,v in sorted(params.items()))
         url=f'https://gw.sandboxol.com{path}{f"?{q}"if q else""}'
@@ -132,9 +132,9 @@ def login_once(login_id,password,device_id=None):
     body=to_json({'account':login_id,'password':p,'tsvAccount':'','tsvPlatform':'','tsvToken':''})
     n,t,s=_sign('/user/api/v4/account/login',body=body,device=None,ak=ak,sk=sk)
     hdrs={'Host':'gw.sandboxol.com','bmg-device-id':ctx.device or '','bmg-sign':BMG_SIGN or '',
-          'os':'android','apptype':'NULL-TOOL','x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,
-          'manufacturer':'NULL_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
-          'brand':'NULL','model':'NULL','devicemodel':'NULL',
+          'os':'android','apptype':'WZRD-TOOL','x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,
+          'manufacturer':'WZRD_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
+          'brand':'WZRD','model':'2412DPC0AG','devicemodel':'2412DPC0AG',
           'x-urlpath':'/user/api/v4/account/login',
           'content-type':'application/json; charset=UTF-8','user-agent':'okhttp/4.12.0'}
     try:
@@ -252,7 +252,7 @@ def try_follow_for_game(type_id,tid,used_disps):
     if not token or not disp:return None
     if disp in used_disps:return None
     used_disps.add(disp)
-    body={'userId':int(ctx.uid),'targetId':tid,'rid':region,'ever':eng1_int,'name':'null'}
+    body={'userId':int(ctx.uid),'targetId':tid,'rid':region,'ever':eng1_int,'name':'wzrd'}
     resp=_post_to_game_endpoint('/v1/follow',(token,disp,region),body)
     if resp in (401,403) or not isinstance(resp,dict) or resp.get('code')!=1:return None
     d=resp.get('data')
@@ -347,6 +347,10 @@ def _lock(chat_id):
         CHAT_LOCKS[chat_id] = threading.Lock()
     return CHAT_LOCKS[chat_id]
 
+def _dev_str(_=None):
+    """Always display 'NULL' as the device name to the user."""
+    return "NULL"
+
 def _session_valid():
     if not (ctx.token and ctx.uid):
         return False
@@ -364,7 +368,7 @@ def _commands_text():
             f"👤 Account : {saved_login}\n"
             f"🔑 Password: {saved_pass if saved_pass else '(unknown)'}\n"
             f"🆔 UID     : {ctx.uid}\n"
-            f"📱 Device  : NULL\n\n"
+            f"📱 Device  : {_dev_str()}\n\n"
         )
     else:
         head = "⚠️ No account logged in\n\n"
@@ -440,7 +444,7 @@ def cmd_status(msg):
             f"👤 Account : {saved_login or '?'}\n"
             f"🔑 Password: {saved_pass or '(unknown)'}\n"
             f"🆔 UID     : {ctx.uid}\n"
-            f"📱 Device  : NULL"
+            f"📱 Device  : {_dev_str()}"
         )
     else:
         txt = "❌ Not logged in. Use /login."
@@ -515,7 +519,7 @@ def _do_login(chat_id, login_id, password, device):
         f"👤 Account : {login_id}\n"
         f"🔑 Password: {password}\n"
         f"🆔 UID     : {uid}\n"
-        f"📱 Device  : NULL"
+        f"📱 Device  : {_dev_str()}"
     )
 
 @bot.message_handler(commands=['w'])
