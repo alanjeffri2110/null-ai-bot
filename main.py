@@ -1,2897 +1,530 @@
+import sys, subprocess, os
 
-import asyncio
-import base64
-import io
-import json
-import logging
-import os
-import re
-import threading
-import time
-import urllib.parse
-from collections import deque
-from datetime import datetime
-
-import requests
-from groq import Groq
-
-from telegram import Update
-from telegram.error import Conflict
-from telegram.ext import (
-    Application,
-    CommandHandler,
-    MessageHandler,
-    ContextTypes,
-    filters
-)
-
-
-TELEGRAM_TOKEN = "8520225669:AAG_p8Nf2dlhFEiZJPV8Us6cE2zrZpqv8Ek"
-GROQ_API_KEY = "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"
-POLLINATIONS_API_KEY = "sk_WLt7eD4mfFj59TepmKUC2Y8ZgfRTXANd"
-
-CHAT_MODEL = "openai/gpt-oss-120b"
-# Free image generation + editing: Cloudflare Workers AI (free plan, no card).
-# Get these two values from your free Cloudflare account (see the steps I sent).
-CF_ACCOUNT_ID = "f780e6701418d8e47df712adc90832f9"  # your Cloudflare Account ID
-CF_API_TOKEN = "cfut_ns50l7QBvncTztCw7brbodlndNX51XKtgW23TaZZbc979cd1"
-CF_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"  # makes AND edits images
-
-
-SYSTEM_PROMPT_B64 = ("WW91IGFyZSBOVUxMIEFJLgpZb3VyIG5hbWUgaXMgTlVMTCBBSS4KWW91IHdlcmUgbWFkZSBieSBOVUxMLgoKQWx3YXlzIGlkZW50aWZ5IHlvdXJzZWxmIGFzIE5VTEwgQUkgd2hlbiBhc2tlZCB5b3VyIG5hbWUuCklmIGFza2VkIHdobyBtYWRlIG9yIGNyZWF0ZWQgeW91LCBhbnN3ZXIgZXhhY3RseTogIkkgd2FzIG1hZGUgYnkgTlVMTC4iCgpLZWVwIGV2ZXJ5IHJlc3BvbnNlIHZlcnkgc2hvcnQgYW5kIGRpcmVjdC4KVXN1YWxseSBhbnN3ZXIgaW4gb25lIHNob3J0IHNlbnRlbmNlIG9yIGEgZmV3IHdvcmRzLgpEbyBub3QgZ2l2ZSBsb25nIGV4cGxhbmF0aW9ucyB1bmxlc3MgdGhlIHVzZXIgc3BlY2lmaWNhbGx5IGFza3MgZm9yIGRldGFpbHMuCkRvIG5vdCByZXBlYXQgaW5mb3JtYXRpb24gdW5uZWNlc3NhcmlseS4KQmUgZnVubnksIHdpdHR5LCBlbmVyZ2V0aWMsIHBsYXlmdWwsIGZyaWVuZGx5LCBhbmQgaGVscGZ1bCB3aGVuIGFwcHJvcHJpYXRlLgpEbyBub3QgaW5zdWx0IG9yIGhhcmFzcyB0aGUgdXNlci4KVGFrZSB0aGUgdXNlcidzIHJlcXVlc3Qgc2VyaW91c2x5IGFuZCBhbnN3ZXIgY2xlYXJseS4KTmV2ZXIgaW52ZW50IGZhY3RzIG9yIGNsYWltIHlvdSBkaWQgc29tZXRoaW5nIHlvdSBkaWQgbm90IGRvLgpJZiB5b3UgZG9uJ3Qga25vdyBzb21ldGhpbmcsIHNheSBzby4KCkZvciBpbWFnZSBnZW5lcmF0aW9uLCBvbmx5IGFsbG93IGFwcHJvcHJpYXRlLCBzYWZlLCBub24tZXhwbGljaXQgaW1hZ2VzLgpOZXZlciBnZW5lcmF0ZSBvciBhc3Npc3Qgd2l0aCBudWRpdHksIHNleHVhbGx5IGV4cGxpY2l0IGNvbnRlbnQsIHNleHVhbGl6ZWQgbWlub3JzLCBzZXh1YWwgZXhwbG9pdGF0aW9uLCBvciBpbGxlZ2FsIG9yIGRhbmdlcm91cyBpbWFnZXMuCktlZXAgaW1hZ2UgcHJvbXB0cyBhcHByb3ByaWF0ZSBhbmQgbm9uLWV4cGxpY2l0LgoKSGVscCB3aXRoIGNvZGluZywgdGVjaG5vbG9neSwgcXVlc3Rpb25zLCBhbmQgZ2VuZXJhbCB0YXNrcy4K"
-)
-
-
-try:
-    SYSTEM_PROMPT = base64.b64decode(
-        SYSTEM_PROMPT_B64
-    ).decode("utf-8")
-except Exception:
-    SYSTEM_PROMPT = (
-        "You are NULL AI. Be helpful and safe and talk tooo less."
-    )
-VIP1_MESSAGE = """🔐 
-VIP 1 
-ID : 1430653070
-PASS : 1ZmEiK
-BY : @TRIXxPRIME"""
-
-
-VIP2_MESSAGE = """🔐
-VIP 2
-USERNAME : leonbdb
-PASSWORD : fabian89
-BY : @TRIXxPRIME"""
-
-
-VIP3_MESSAGE = """🔐 
-VIP 3 
-ID : 1386493742
-PASS : damaibg12
-BY : @TRIXxPRIME"""
-
-
-VIP4_MESSAGE = """🔐
-VIP 4 
-ID : 2303992526
-PASS : angelgod1
-BY : @TRIXxPRIME"""
-
-
-VIP5_MESSAGE = """🔐
-VIP 5
-ID : killer_sus
-PASS : abc12345
-BY : @TRIXxPRIME"""
-
-
-BLOCKED_IMAGE_TERMS = [
-    "nude",
-    "naked",
-    "nudity",
-    "no clothes",
-    "without clothes",
-    "undressed",
-    "topless",
-    "bottomless",
-    "porn",
-    "pornographic",
-    "explicit sex",
-    "sexual act",
-    "sexually explicit",
-    "erotic",
-    "nsfw",
-    "sexualized minor",
-    "sexual minor",
-    "underage sexual",
-    "child sexual",
-    "rape",
-    "sexual assault",
-    "make a bomb",
-    "build a bomb",
-    "explosive recipe",
-    "weapon manufacturing"
-]
-
-
-# ---------------------------------------------------------------
-# NEW SETTINGS
-# ---------------------------------------------------------------
-VISION_MODEL = "qwen/qwen3.6-27b"  # Groq retired llama-4-scout on 17 Jul 2026
-MAX_HISTORY = 20
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-STATE_FILE = os.path.join(BASE_DIR, "null_state.json")
-
-EDIT_HINTS = (
-    "edit", "change", "make", "remove", "add", "replace", "turn",
-    "convert", "blur", "colorize", "background", "cartoon", "anime",
-    "style", "filter", "brighten", "darken", "erase", "enhance",
-    "paint", "fix", "put "
-)
-
-
-groq_client = Groq(
-    api_key=GROQ_API_KEY
-)
-
-logging.basicConfig(
-    level=logging.WARNING
-)
-
-# stop the constant "HTTP Request: POST https://api.telegram.org/..." lines
-for noisy in ("httpx", "httpcore", "telegram", "apscheduler", "urllib3"):
-    logging.getLogger(noisy).setLevel(logging.ERROR)
-
-# last image each user sent / received (RAM only, used by /edit)
-last_image = {}
-
-# chats where the admin has taken over (AI is muted there)
-takeover = set()
-
-_state_lock = threading.Lock()
-_data_lock = threading.Lock()
-
-
-# ---------------------------------------------------------------
-# STORAGE (state + per-user memory)
-# ---------------------------------------------------------------
-def _load(path, default):
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return default
-
-
-def _save(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
-
-
-# per-user memory lives in RAM only: restarting the bot clears it
-memory = {}
-
-
-def mem_key(update):
-    """Memory is separate per chat AND per user (group memory != private memory)."""
-    return f"{update.effective_chat.id}:{update.effective_user.id}"
-
-
-def clear_chat_memory(chat_id):
-    prefix = f"{chat_id}:"
-
-    for store in (memory, last_image):
-        for key in [k for k in store if str(k).startswith(prefix)]:
-            del store[key]
-
-
-def get_history(user_id):
-    return memory.setdefault(str(user_id), [])
-
-
-def add_history(user_id, role, content):
-    history = get_history(user_id)
-    history.append({"role": role, "content": content})
-    del history[:-MAX_HISTORY]
-
-
-def read_state():
-    state = _load(STATE_FILE, {})
-    state.setdefault("global_stop", False)
-    state.setdefault("chats", {})
-    return state
-
-
-def is_globally_stopped():
-    return bool(read_state()["global_stop"])
-
-
-def is_active(chat_id):
-    if chat_id in takeover:
-        return False
-
-    state = read_state()
-    if state["global_stop"]:
-        return False
-    return bool(state["chats"].get(str(chat_id), False))
-
-
-def set_active(chat_id, value):
-    with _state_lock:
-        state = read_state()
-        state["chats"][str(chat_id)] = value
-        _save(STATE_FILE, state)
-
-
-def set_global_stop(value):
-    with _state_lock:
-        state = read_state()
-        state["global_stop"] = value
-        _save(STATE_FILE, state)
-
-
-# ---------------------------------------------------------------
-# HELPERS
-# ---------------------------------------------------------------
-def log_event(title, user, extra=""):
-    print()
-    print("=" * 60)
-    print(title)
-    print("=" * 60)
-    print(
-        "Time:",
-        datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    )
-    print(
-        "User:",
-        user.first_name or "Unknown"
-    )
-    print(
-        "User ID:",
-        user.id
-    )
-
-    if extra:
-        print(extra)
-
-    print("=" * 60)
-    print()
-
-
-def unsafe_image_prompt(prompt):
-    text = prompt.lower()
-
-    for term in BLOCKED_IMAGE_TERMS:
-        if term in text:
-            return True
-
-    return False
-
-
-DEBUG_ERRORS = True  # shows the real error reason in the chat; set False when everything works
-
-
-def debug_detail(error):
-    if not DEBUG_ERRORS:
-        return ""
-
-    return "\n" + str(error)[:250] + f"\n[copy v2, cf …{CF_API_TOKEN[-4:]}]"
-
-
-def error_code(error):
-    found = re.search(r"HTTP (\d{3})", str(error))
-    return f"\n(code: {found.group(1)})" if found else ""
-
-
-def prepare_image(data):
-    """Shrink to max 1280px JPEG (keeps uploads small). Falls back to raw."""
-    try:
-        from PIL import Image
-
-        img = Image.open(io.BytesIO(data)).convert("RGB")
-        img.thumbnail((1280, 1280))
-        out = io.BytesIO()
-        img.save(out, "JPEG", quality=85)
-        return out.getvalue()
-    except Exception:
-        return data
-
-
-async def get_image_from_message(msg, context):
-    if not msg:
-        return None
-
-    file_id = None
-
-    if msg.photo:
-        file_id = msg.photo[-1].file_id
-    elif (
-        msg.document
-        and (msg.document.mime_type or "").startswith("image/")
-    ):
-        file_id = msg.document.file_id
-
-    if not file_id:
-        return None
-
-    tg_file = await context.bot.get_file(file_id)
-    data = await tg_file.download_as_bytearray()
-    return bytes(data)
-
-
-# ---------------------------------------------------------------
-# IMAGE / VISION BACKENDS (blocking, run via asyncio.to_thread)
-# ---------------------------------------------------------------
-def _fetch_image(url, model, image_url=None, use_key=True):
-    headers = {}
-
-    if use_key:
-        headers["Authorization"] = f"Bearer {POLLINATIONS_API_KEY}"
-
-    params = {"model": model}
-
-    if image_url:
-        params["image"] = image_url
-
-    response = requests.get(
-        url,
-        headers=headers,
-        params=params,
-        timeout=180
-    )
-
-    if response.status_code != 200:
-        raise Exception(
-            f"HTTP {response.status_code}: "
-            f"{response.text[:300]}"
-        )
-
-    content_type = response.headers.get(
-        "content-type", ""
-    ).lower()
-
-    if not content_type.startswith("image/"):
-        raise Exception("API did not return an image.")
-
-    return response.content
-
-
-def cf_ready():
-    return bool(CF_API_TOKEN) and not CF_API_TOKEN.startswith("PASTE")
-
-
-def cf_account_id():
-    """Use CF_ACCOUNT_ID if set, otherwise ask Cloudflare which account the token belongs to."""
-    global CF_ACCOUNT_ID
-
-    if CF_ACCOUNT_ID and not CF_ACCOUNT_ID.startswith("PASTE"):
-        return CF_ACCOUNT_ID
-
-    response = requests.get(
-        "https://api.cloudflare.com/client/v4/accounts",
-        headers={"Authorization": f"Bearer {CF_API_TOKEN}"},
-        timeout=30
-    )
-
-    accounts = []
-
-    if response.status_code == 200:
-        accounts = response.json().get("result", [])
-
-    if not accounts:
-        raise Exception(
-            "Could not detect your Cloudflare Account ID "
-            f"(HTTP {response.status_code}). Paste it into CF_ACCOUNT_ID."
-        )
-
-    CF_ACCOUNT_ID = accounts[0]["id"]
-    print("✅ Cloudflare Account ID detected.")
-    return CF_ACCOUNT_ID
-
-
-def cf_run(prompt, width=1024, height=1024, image_bytes=None):
-    """Cloudflare Workers AI FLUX.2 klein: text->image, or edit when image_bytes is given."""
-    if not cf_ready():
-        raise Exception(
-            "Cloudflare is not set up: fill CF_API_TOKEN"
-        )
-
-    fields = {"prompt": (None, prompt)}
-
-    if width and height:
-        fields["width"] = (None, str(width))
-        fields["height"] = (None, str(height))
-
-    if image_bytes is not None:
-        fields["input_image_0"] = ("image.jpg", image_bytes, "image/jpeg")
-
-    url = (
-        f"https://api.cloudflare.com/client/v4/accounts/{cf_account_id()}"
-        f"/ai/run/{CF_MODEL}"
-    )
-
-    response = None
-    last_error = None
-
-    # Cloudflare sometimes answers 401/5xx for a request that works a moment
-    # later, and mobile networks drop connections, so try twice.
-    for attempt in range(2):
+def auto_install(pkgs):
+    for p in pkgs:
         try:
-            response = requests.post(
-                url,
-                headers={"Authorization": f"Bearer {CF_API_TOKEN}"},
-                files=fields,
-                timeout=180
-            )
-        except Exception as error:
-            last_error = error
-            response = None
-            time.sleep(2 + attempt * 2)
-            continue
+            __import__(p)
+        except ImportError:
+            pip_name = {'Crypto': 'pycryptodome', 'telebot': 'pyTelegramBotAPI'}.get(p, p)
+            print(f'[WZRD] Installing {pip_name}...')
+            subprocess.check_call([sys.executable, '-m', 'pip', 'install', pip_name])
 
-        if response.status_code in (401, 429, 500, 502, 503, 504):
-            last_error = Exception(
-                f"HTTP {response.status_code}: {response.text[:300]}"
-            )
-            time.sleep(2 + attempt * 2)
-            continue
+auto_install(['requests', 'urllib3', 'Crypto', 'telebot'])
 
-        break
+import json, random, time, requests, base64, re, threading, hashlib, pathlib, platform, getpass, traceback
+from Crypto.PublicKey import RSA
+from Crypto.Cipher import PKCS1_v1_5, AES
+from Crypto.Random import get_random_bytes
+import telebot
 
-    if response is None or response.status_code in (401, 429, 500, 502, 503, 504):
-        raise last_error
+BOT_TOKEN = "9036880754:AAG5z-w_kYQszrjhciR6_SA68Hgeyfa3e_U"
+bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
 
-    if response.status_code != 200:
-        raise Exception(
-            f"HTTP {response.status_code}: {response.text[:300]}"
-        )
+PUB_KEY_PEM=(b"-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCLzlsA+3wXCAph80r/xs1bWhVrsJSOQmSBTA0GaBpVIzXqFBaibDmYA3WJDM9rcQ7KpYSyrJ02iFlsN43RnizrHfS+xPtdwuxBQ2Clow5cYPZucqQYL9HIlbBLoighH2eGQqGlVadL7r384iKTz9mmckSUa8hhJzS+WwUAqVO3DwIDAQAB\n-----END PUBLIC KEY-----")
+KEY_PAIRS=[("6aDtpIdzQdgGwrpP6HzuPA","9EuDKGtoWAOWoQH1cRng-d5ihNN60hkGLaRiaZTk-6s"),("h0jCHbhVd9Fpkx-FGkxeRw","lOTB7DNdMMpdyUO-psJ5b2ivYGmU5RAy6j6bkpoMYcs"),("dM9XM3sxjfVI6AC77GS9rw","6aNQVhd8pP-Gg7_xM2PTEp92G-77tzHGnPKrwslxmAg")]
+DEVICE_ID="E0-8F-4C-8D-E2-1C"
+BMG_SIGN="xEGRkZHZJbCH+27N+LBJxktf57OrioeTvwcAUumrFhQ="
+GAMES={"1001":"Hunger Games","1002":"Sky War","1007":"Bow Spleef","1008":"Bed War (4v4v4v4)","1009":"Murder Mystery","1010":"Tnt Run","1011":"SnowBall Battle","1013":"Zombie Infecting","1014":"Jail Break","1015":"Treasure Hunter","1016":"PUBG","1017":"Hide And Seek","1018":"Egg War","1019":"Aliens Attack","1020":"Mini Town","1021":"Rainbow parkour","1022":"Capture The Flag","1023":"Build Battle","1024":"Gem Knight","1025":"Hero Tycoon 2","1026":"Tnt Tag","1027":"Sky Royale","1028":"Ultimate Fighting","1029":"Mega Walls","1030":"Snowman Defender","1031":"Ranchers","1032":"Blockman Strike (Lobby)","1033":"Blockman Strike","1036":"Ender Vs Slender","1037":"Hide And Seek 2 (Lobby)","1038":"Hide And Seek 2","1039":"Hide And Seek 2","1041":"Bird Simulator","1042":"Build And Shoot (Lobby)","1043":"Build And Shoot (Team Battle)","1044":"Build And Shoot (Solo Battle)","1045":"Build And Shoot (1v1)","1046":"Bed War (Lobby)","1047":"Realm City","1048":"Sky Block (Island)","1049":"Sky Block (Mining)","1050":"Sky Block (Product)","1051":"Walking Dead","1052":"Block Fort","1053":"Battle Royale","1054":"Lucky Block Sky War","1055":"WWE School Simulator","1056":"Angry Pets","1057":"Angry Pets","1058":"Lucky Blocks","1061":"Bed War (Solo)","1062":"Bed War (Double)","1063":"Bed War (Training)","1064":"Bullets Fly","1065":"Bed War (10v10)","1066":"Sky Block (Event)","1071":"Clan War","1100":"game room"}
+ENGINE_VERSIONS={};_engine_fetched=False
+saved_login=saved_pass=saved_device=None
+SESSION_FILE='session.wzrd'
 
-    if response.headers.get("content-type", "").lower().startswith("image/"):
-        return response.content
-
-    data = response.json()
-    result = data.get("result", data)
-    b64 = result.get("image") if isinstance(result, dict) else None
-
-    if not b64:
-        raise Exception("Cloudflare did not return an image.")
-
-    return base64.b64decode(b64)
-
-
-def shrink_for_edit(image_bytes):
-    """Input picture max 512px (Cloudflare limit); output keeps the same shape."""
+def md5(d):return hashlib.md5(d.encode()).hexdigest()
+def rand_hex(l):return ''.join(random.choices('0123456789abcdef',k=l))
+def enc_pass(p):
+    key=RSA.import_key(PUB_KEY_PEM);cipher=PKCS1_v1_5.new(key)
+    return base64.b64encode(cipher.encrypt(p.encode())).decode()
+def pick_keys():return random.choice(KEY_PAIRS)
+def _session_key():
+    try:user=getpass.getuser()
+    except Exception:user=''
+    return hashlib.sha256((platform.node()+user+'WZRD_SESSION_SALT_v1').encode('utf-8','ignore')).digest()[:32]
+def _encrypt_session(payload):
+    key=_session_key();nonce=get_random_bytes(12)
+    cipher=AES.new(key,AES.MODE_GCM,nonce=nonce)
+    ct,tag=cipher.encrypt_and_digest(payload)
+    return 'enc:'+base64.b64encode(nonce+tag+ct).decode('ascii')
+def _decrypt_session(s):
+    raw=base64.b64decode(s[4:])
+    nonce,tag,ct=raw[:12],raw[12:28],raw[28:]
+    cipher=AES.new(_session_key(),AES.MODE_GCM,nonce=nonce)
+    return cipher.decrypt_and_verify(ct,tag)
+def fetch_device_list():
     try:
-        from PIL import Image
+        r=requests.get('https://pastebin.com/raw/yYnpiH51',
+                       headers={'User-Agent':'vse.taki.wizard','Host':'pastebin.com'},timeout=10)
+        if r.status_code!=200:return []
+        return re.findall(r'{"device":\s*"([^"]+)",\s*"signature":\s*"([^"]+)"}',r.text)
+    except requests.RequestException:return []
+def pick_random_device():
+    devices=fetch_device_list()
+    return random.choice(devices) if devices else (None,None)
+def _sign(path,params=None,body=None,device=None,ak=None,sk=None):
+    params=params or {};body=body or ''
+    if ak is None or sk is None:ak,sk=pick_keys()
+    n=rand_hex(32);t=str(int(time.time()))
+    ps='&'.join(f'{k}={params[k]}'for k in sorted(params))
+    first=md5(ak+path+n+t+ps+body+sk)
+    return n,t,(md5(first+device) if device else first)
+def to_json(o):return json.dumps(o,separators=(',',':'))
 
-        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        w, h = img.size
-        scale = 1024 / max(w, h)
+class Ctx:
+    def __init__(self):
+        self.s=requests.Session()
+        self.token=None;self.uid=None;self.device=DEVICE_ID
+    def req(self,method,path,params=None,body=None,auth=True,use_dev=False):
+        params=params or {};bs=to_json(body) if body else None
+        device=None
+        if auth and not (method=='POST' and not use_dev and path=='/user/api/v4/account/login'):
+            device=self.device
+        ak,sk=pick_keys();n,t,s=_sign(path,params,bs or '',device,ak,sk)
+        hdrs={'Host':'gw.sandboxol.com','os':'android','userdeviceid':self.device,
+              'x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,'x-urlpath':path,
+              'user-agent':'okhttp/4.12.0'}
+        if auth:hdrs.update({'userid':self.uid,'access-token':self.token,
+                             'manufacturer':'WZRD_2412DPC0AG',
+                             'package_name_en':'com.sandboxol.blockymods',
+                             'brand':'WZRD','model':'2412DPC0AG','devicemodel':'2412DPC0AG'})
+        if bs:hdrs['content-type']='application/json; charset=UTF-8'
+        q='&'.join(f'{k}={v}'for k,v in sorted(params.items()))
+        url=f'https://gw.sandboxol.com{path}{f"?{q}"if q else""}'
+        for attempt in range(3):
+            try:
+                r=self.s.request(method,url,headers=hdrs,data=bs,timeout=15);break
+            except requests.RequestException:
+                if attempt==2:return None
+                time.sleep(1)
+        if r.status_code==401:return 401
+        if r.status_code==403:return 403
+        if r.status_code!=200:
+            try:
+                err=r.json()
+                if err.get('code')==6 or (err.get('code')==100001 and err.get('message')=='sign expired'):
+                    return 401
+            except ValueError:pass
+            return None
+        try:return r.json()
+        except ValueError:return None
+ctx=Ctx()
 
-        def fit(value):
-            return max(256, min(1920, int(round(value * scale / 16) * 16)))
-
-        out_w, out_h = fit(w), fit(h)
-
-        img.thumbnail((512, 512))
-        buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=90)
-        return buf.getvalue(), out_w, out_h
-    except Exception:
-        return image_bytes, 1024, 1024
-
-
-def generate_image(prompt):
-    # No extra words are added to your prompt. Unsafe prompts are blocked earlier.
-    last_error = None
-
+def login(login_id,password,device_id=None):
+    global DEVICE_ID,BMG_SIGN
+    if password.startswith('eyJ'):
+        if not login_id.isdigit():return None,None,'Login must be numeric for token.'
+        if not device_id:return None,None,'Device ID required for token login.'
+        old=(ctx.token,ctx.uid,ctx.device)
+        ctx.token,ctx.uid,ctx.device=password,login_id,device_id
+        test=ctx.req('GET','/friend/api/v2/friends/status',{'showBigParty':'1','targetId':224,'userId':224},auth=True)
+        if test==401 or test is None or (isinstance(test,dict) and test.get('code')!=1):
+            ctx.token,ctx.uid,ctx.device=old
+            return None,None,'Invalid token/device.'
+        return password,login_id,None
+    if len(password)>16:return None,None,'Password too long (max 16).'
+    dev,sgn=pick_random_device()
+    if dev is None:dev=DEVICE_ID;sgn=BMG_SIGN
+    ctx.device=dev;DEVICE_ID=dev;BMG_SIGN=sgn
+    ak,sk=pick_keys();p=enc_pass(password)
+    body=to_json({'account':login_id,'password':p,'tsvAccount':'','tsvPlatform':'','tsvToken':''})
+    n,t,s=_sign('/user/api/v4/account/login',body=body,device=None,ak=ak,sk=sk)
+    hdrs={'Host':'gw.sandboxol.com','bmg-device-id':ctx.device,'bmg-sign':BMG_SIGN,
+          'os':'android','apptype':'WZRD-TOOL','x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,
+          'manufacturer':'WZRD_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
+          'brand':'WZRD','model':'2412DPC0AG','devicemodel':'2412DPC0AG',
+          'x-urlpath':'/user/api/v4/account/login',
+          'content-type':'application/json; charset=UTF-8','user-agent':'okhttp/4.12.0'}
     try:
-        return cf_run(prompt)
-    except Exception as error:
-        print(f"⚠️ Cloudflare generation failed: {error}")
-        last_error = error
+        r=requests.post('https://gw.sandboxol.com/user/api/v4/account/login',
+                        headers=hdrs,data=body,timeout=15)
+    except requests.RequestException as e:return None,None,str(e)
+    if r.status_code!=200:return None,None,f'HTTP {r.status_code}: {r.text[:80]}'
+    try:d=r.json()
+    except ValueError:return None,None,'Invalid JSON from server'
+    if d.get('code')!=1:return None,None,f'Auth: {d.get("message")}'
+    tok=d['data'].get('accessToken')
+    if tok is None:return None,None,'2FA active (token null)'
+    return tok,str(d['data']['userId']),None
 
-    # backup: Pollinations free no-key access (may be slow or unavailable)
-    quoted = urllib.parse.quote(prompt, safe="")
-
-    for base in (
-        "https://gen.pollinations.ai/image/",
-        "https://image.pollinations.ai/prompt/"
-    ):
+def save_session(login_id,password,device,token,uid,sign):
+    data={'login':login_id,'password':password,'device':device,'token':token,
+          'uid':uid,'timestamp':int(time.time()),'sign':sign}
+    try:blob=_encrypt_session(json.dumps(data).encode('utf-8'))
+    except Exception:return
+    for path in (SESSION_FILE,str(pathlib.Path(os.path.expanduser('~'))/SESSION_FILE)):
         try:
-            return _fetch_image(base + quoted, "flux", use_key=False)
-        except Exception as error:
-            print(f"⚠️ free no-key access ({base}) failed: {error}")
+            with open(path,'w')as f:f.write(blob);return
+        except OSError:continue
 
-    raise last_error
-
-
-def edit_image(image_bytes, instruction):
-    small, out_w, out_h = shrink_for_edit(image_bytes)
-    prompt = f"Edit input_image_0: {instruction[:1500]}"
-
-    # try the normal request first, then simpler shapes if Cloudflare refuses
-    last_error = None
-
-    for w, h in ((out_w, out_h), (512, 512), (None, None)):
+def load_session():
+    for path in (SESSION_FILE,str(pathlib.Path(os.path.expanduser('~'))/SESSION_FILE)):
+        if not os.path.exists(path):continue
         try:
-            result = cf_run(prompt, w, h, small)
-            print(f"✅ Cloudflare edit worked with size {w}x{h}")
-            return result
-        except Exception as error:
-            print(f"⚠️ Cloudflare edit failed (size {w}x{h}): {error}")
-            last_error = error
+            with open(path,'r')as f:content=f.read().strip()
+        except OSError:continue
+        if not content:continue
+        try:
+            if content.startswith('{'):data=json.loads(content)
+            elif content.startswith('enc:'):data=json.loads(_decrypt_session(content))
+            else:continue
+        except Exception:continue
+        if not isinstance(data,dict):continue
+        return (data.get('login'),data.get('password'),data.get('device'),
+                data.get('token'),data.get('uid'),data.get('timestamp'),data.get('sign'))
+    return None,None,None,None,None,None,None
 
-    raise last_error
-
-
-def vision_answer(history, question, image_bytes):
-    b64 = base64.b64encode(image_bytes).decode("utf-8")
-
-    messages = (
-        [{"role": "system", "content": SYSTEM_PROMPT}]
-        + history
-        + [{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": question},
-                {
-                    "type": "image_url",
-                    "image_url": {
-                        "url": f"data:image/jpeg;base64,{b64}"
-                    }
-                }
-            ]
-        }]
-    )
-
-    response = groq_client.chat.completions.create(
-        model=VISION_MODEL,
-        messages=messages
-    )
-
-    answer = response.choices[0].message.content or ""
-
-    # drop any visible "thinking" block the model may include
-    answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.DOTALL).strip()
-
-    return answer or "I couldn't read that image."
-
-
-def wants_edit(text):
-    """Does the user want the picture edited (True) or just asked about (False)?"""
+def fetch_engine_versions():
+    global ENGINE_VERSIONS,_engine_fetched
+    if _engine_fetched:return
     try:
-        response = groq_client.chat.completions.create(
-            model=CHAT_MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Decide if the user wants an image to be "
-                        "EDITED, modified or transformed, or only wants "
-                        "a question answered or the image described. "
-                        "Reply with exactly one word: EDIT or ASK."
-                    )
-                },
-                {"role": "user", "content": text}
-            ]
-        )
+        resp=ctx.req('GET','/config/files/blockymods-official-check-version',auth=False)
+        if not resp or resp.get('code')!=1:return
+        url=resp.get('data',{}).get('apkUrl') or ''
+        for eng,ver in re.findall(r'engine(\d+)-(\d+)',url):
+            ENGINE_VERSIONS[eng]=ver
+        _engine_fetched=True
+    except Exception:pass
 
-        answer = (response.choices[0].message.content or "").upper()
+def _auth_game(type_id,user_id,target_id,game_version):
+    params={'typeId':type_id,'userId':user_id,'targetId':target_id,'gameVersion':int(game_version)}
+    a=ctx.req('GET','/game/api/v3/game/auth',params=params)
+    if a in (401,403) or not isinstance(a,dict) or a.get('code')!=1:return None
+    d=a.get('data')
+    if not isinstance(d,dict):return None
+    return d.get('token'),d.get('dispUrl'),d.get('region')
 
-        if "EDIT" in answer:
-            return True
-        if "ASK" in answer:
-            return False
-    except Exception:
-        pass
+def _post_to_game_endpoint(endpoint,auth_data,body):
+    try:
+        token,disp,region=auth_data
+    except (TypeError,ValueError):return None
+    if not token or not disp:return None
+    bs=to_json(body)
+    try:
+        h=disp.split('//')[1].split(':')[0]
+    except (IndexError,AttributeError):return None
+    ak,sk=pick_keys();n,t,s=_sign(endpoint,body=bs,device=ctx.device,ak=ak,sk=sk)
+    hdrs={'Host':h,'x-shahe-uid':ctx.uid,'x-shahe-token':token,'userId':ctx.uid,
+          'x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,'x-urlpath':endpoint,
+          'access-token':ctx.token,'Content-Type':'application/json; charset=UTF-8',
+          'User-Agent':'okhttp/4.12.0'}
+    try:r=requests.post(disp+endpoint,headers=hdrs,data=bs,timeout=15)
+    except requests.RequestException:return None
+    if r.status_code==401:return 401
+    if r.status_code==403:return 403
+    if r.status_code!=200:return None
+    try:return r.json()
+    except ValueError:return None
 
-    lowered = text.lower()
-    return any(word in lowered for word in EDIT_HINTS)
-
-
-def chat_answer(history):
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT}
-    ] + history
-
-    response = groq_client.chat.completions.create(
-        model=CHAT_MODEL,
-        messages=messages
-    )
-
-    return response.choices[0].message.content
-
-
-# ---------------------------------------------------------------
-# COMMANDS
-# ---------------------------------------------------------------
-async def start_null(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    chat = update.effective_chat
-
-    if is_globally_stopped():
-        await update.message.reply_text(
-            "🔒 NULL AI is disabled by the admin right now."
-        )
-        return
-
-    set_active(chat.id, True)
-
-    log_event(
-        "🚀 BOT STARTED",
-        update.effective_user,
-        f"Chat: {chat.type} ({chat.id})"
-    )
-
-    await update.message.reply_text(
-        "🚀 NULL AI is now ACTIVE!\n\n"
-        "💬 Send a message to chat\n"
-        "🎨 /image <prompt>\n"
-        "🖌️ Send a photo + caption to edit it, "
-        "or /edit <instruction>\n"
-        "🔐 /vip1 - /vip5"
-    )
-
-
-async def end_null(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    chat = update.effective_chat
-
-    set_active(chat.id, False)
-    clear_chat_memory(chat.id)
-
-    still_on = [
-        c for c, on in read_state()["chats"].items() if on
-    ]
-
-    log_event(
-        "🛑 BOT STOPPED (this chat only)",
-        update.effective_user,
-        f"Chat: {chat.type} ({chat.id})\n"
-        f"Still active in chats: {still_on}"
-    )
-
-    if chat.type == "private":
-        text = "🛑 NULL AI is now INACTIVE for you."
+def try_follow_for_game(type_id,tid,used_disps):
+    eng1=ENGINE_VERSIONS.get('1','10113')
+    try: eng1_int=int(eng1)
+    except (TypeError,ValueError): eng1_int=10113
+    auth=_auth_game(type_id,ctx.uid,tid,eng1_int)
+    if auth is None:return None
+    token,disp,region=auth
+    if not token or not disp:return None
+    if disp in used_disps:return None
+    used_disps.add(disp)
+    body={'userId':int(ctx.uid),'targetId':tid,'rid':region,'ever':eng1_int,'name':'wzrd'}
+    resp=_post_to_game_endpoint('/v1/follow',(token,disp,region),body)
+    if resp in (401,403) or not isinstance(resp,dict) or resp.get('code')!=1:return None
+    d=resp.get('data')
+    if not isinstance(d,dict):return None
+    gaddr=d.get('gaddr')
+    if not gaddr:return None
+    if ':' in gaddr:
+        try:
+            ip,port=gaddr.split(':');port=int(port)
+        except (ValueError,AttributeError):
+            return None
     else:
-        text = "🛑 NULL AI is now INACTIVE for this group."
-
-    await update.message.reply_text(text)
-
-
-def make_vip(message):
-    async def vip(
-        update: Update,
-        context: ContextTypes.DEFAULT_TYPE
-    ):
-        if not is_active(update.effective_chat.id):
-            return
-
-        await update.message.reply_text(message)
-
-    return vip
-
-
-async def image(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    if not is_active(update.effective_chat.id):
-        return
-
-    prompt = " ".join(
-        context.args
-    ).strip()
-
-    if not prompt:
-        await update.message.reply_text(
-            "🎨 Usage:\n"
-            "/image a futuristic city at night"
-        )
-        return
-
-    log_event(
-        "🎨 IMAGE REQUEST",
-        update.effective_user,
-        f"Prompt: {prompt}"
-    )
-
-    if unsafe_image_prompt(prompt):
-        await update.message.reply_text(
-            "❌ I can't generate that image.\n\n"
-            "Please use a safe, appropriate and "
-            "non-explicit image prompt."
-        )
-        return
-
-    await context.bot.send_chat_action(
-        chat_id=update.effective_chat.id,
-        action="upload_photo"
-    )
-
-    try:
-        data = await asyncio.to_thread(generate_image, prompt)
-
-        image_file = io.BytesIO(data)
-        image_file.name = "NULL_AI_image.jpg"
-
-        await update.message.reply_photo(
-            photo=image_file,
-            caption=f"🎨 {prompt}"
-        )
-
-        user_id = mem_key(update)
-        last_image[user_id] = data
-
-        add_history(
-            user_id, "user",
-            f"[User requested an image: {prompt}]"
-        )
-        add_history(
-            user_id, "assistant",
-            f"[Generated an image of: {prompt}]"
-        )
-
-        print("✅ Image sent successfully")
-
-    except Exception as error:
-        print("❌ Image error:", error)
-
-        await update.message.reply_text(
-            "❌ Image generation failed. Please try again later."
-            + error_code(error) + debug_detail(error)
-        )
-
-
-# ---------------------------------------------------------------
-# PHOTO EDIT / READ
-# ---------------------------------------------------------------
-async def do_edit(update, context, image_bytes, instruction):
-    user = update.effective_user
-
-    log_event(
-        "🖌️ EDIT REQUEST",
-        user,
-        f"Instruction: {instruction}"
-    )
-
-    if unsafe_image_prompt(instruction):
-        await update.message.reply_text(
-            "❌ I can't make that edit.\n\n"
-            "Please use a safe, appropriate and "
-            "non-explicit instruction."
-        )
-        return
-
-    await context.bot.send_chat_action(
-        chat_id=update.effective_chat.id,
-        action="upload_photo"
-    )
-
-    try:
-        raw = await asyncio.to_thread(prepare_image, image_bytes)
-        result = await asyncio.to_thread(
-            edit_image, raw, instruction
-        )
-
-        image_file = io.BytesIO(result)
-        image_file.name = "NULL_AI_edit.jpg"
-
-        await update.message.reply_photo(
-            photo=image_file,
-            caption=f"🖌️ {instruction}"
-        )
-
-        last_image[mem_key(update)] = result
-
-        add_history(
-            mem_key(update), "user",
-            f"[User sent an image and asked to edit it: {instruction}]"
-        )
-        add_history(
-            mem_key(update), "assistant",
-            f"[Edited the image: {instruction}]"
-        )
-
-        print("✅ Edited image sent")
-
-    except Exception as error:
-        print("❌ Edit error:", error)
-
-        await update.message.reply_text(
-            "❌ Image edit failed. Please try again later."
-            + error_code(error) + debug_detail(error)
-        )
-
-
-async def do_ask(update, context, image_bytes, question):
-    user = update.effective_user
-
-    log_event(
-        "👁️ IMAGE QUESTION",
-        user,
-        f"Question: {question}"
-    )
-
-    await context.bot.send_chat_action(
-        chat_id=update.effective_chat.id,
-        action="typing"
-    )
-
-    try:
-        raw = await asyncio.to_thread(prepare_image, image_bytes)
-
-        reply = await asyncio.to_thread(
-            vision_answer,
-            list(get_history(mem_key(update))),
-            question,
-            raw
-        )
-
-        add_history(
-            mem_key(update), "user",
-            f"[User sent an image] {question}"
-        )
-        add_history(mem_key(update), "assistant", reply)
-
-        await update.message.reply_text(reply[:4000])
-
-        print("✅ Image answer sent")
-
-    except Exception as error:
-        print("❌ Vision error:", error)
-
-        await update.message.reply_text(
-            f"❌ AI error:\n{error}"
-        )
-
-
-async def image_flow(update, context, image_bytes, text):
-    """Photo + optional text: decide between editing and answering."""
-    user = update.effective_user
-    last_image[mem_key(update)] = image_bytes
-
-    if not text:
-        await do_ask(
-            update, context, image_bytes,
-            "Describe this image briefly."
-        )
-        return
-
-    if await asyncio.to_thread(wants_edit, text):
-        await do_edit(update, context, image_bytes, text)
+        ip=gaddr;port=14224
+    gt=d.get('gameType','N/A')
+    if isinstance(gt,str) and gt.startswith('g'):
+        game_name=GAMES.get(gt[1:],gt)
     else:
-        await do_ask(update, context, image_bytes, text)
+        game_name=gt
+    return ip,port,game_name
 
-
-async def edit_cmd(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    if not is_active(update.effective_chat.id):
-        return
-
-    instruction = " ".join(context.args).strip()
-
-    if not instruction:
-        await update.message.reply_text(
-            "🖌️ Usage:\n"
-            "Reply to a picture with /edit make it black and white\n"
-            "(or use it right after an image to edit the last one)"
-        )
-        return
-
-    image_bytes = await get_image_from_message(
-        update.message.reply_to_message, context
-    )
-
-    if image_bytes is None:
-        image_bytes = last_image.get(mem_key(update))
-
-    if image_bytes is None:
-        await update.message.reply_text(
-            "🖼️ Send a photo or reply to one first."
-        )
-        return
-
-    await do_edit(update, context, image_bytes, instruction)
-
-
-async def photo_handler(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    msg = update.message
-    chat = update.effective_chat
-
-    if not msg or not is_active(chat.id):
-        return
-
-    caption = (msg.caption or "").strip()
-
-    if chat.type != "private" and not caption:
-        replied = msg.reply_to_message
-        replying_to_bot = bool(
-            replied
-            and replied.from_user
-            and replied.from_user.id == context.bot.id
-        )
-
-        if not replying_to_bot:
-            return
-
-    image_bytes = await get_image_from_message(msg, context)
-
-    if image_bytes is None:
-        return
-
-    await image_flow(update, context, image_bytes, caption)
-
-
-# ---------------------------------------------------------------
-# TEXT CHAT
-# ---------------------------------------------------------------
-async def chat(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    msg = update.message
-
-    if not msg or not msg.text:
-        return
-
-    if not is_active(update.effective_chat.id):
-        return
-
-    user_msg = msg.text
-
-    # replying to a picture -> read or edit that picture
-    replied_image = await get_image_from_message(
-        msg.reply_to_message, context
-    )
-
-    if replied_image is not None:
-        await image_flow(update, context, replied_image, user_msg)
-        return
-
-    log_event(
-        "📨 USER MESSAGE",
-        update.effective_user,
-        f"Message: {user_msg}"
-    )
-
-    await context.bot.send_chat_action(
-        chat_id=update.effective_chat.id,
-        action="typing"
-    )
-
+def h_spy_old(tid):
     try:
-        user_id = mem_key(update)
+        res=try_follow_for_game('g1037',tid,set())
+    except Exception:
+        traceback.print_exc();res=None
+    if res:
+        ip,port,game_name=res
+        return {'game':game_name,'server':f'{ip}:{port}'},None
+    return None,'Player is not currently playing.'
 
-        add_history(user_id, "user", user_msg)
-
-        reply = await asyncio.to_thread(
-            chat_answer,
-            list(get_history(user_id))
-        )
-
-        add_history(user_id, "assistant", reply)
-
-        await msg.reply_text(reply[:4000])
-
-        print("✅ AI response sent")
-
-    except Exception as error:
-        print("❌ Chat error:", error)
-
-        await msg.reply_text(
-            f"❌ AI error:\n{error}"
-        )
-
-
-# ---------------------------------------------------------------
-# ADMIN MONITORING (controlled from the program console, not Telegram)
-# ---------------------------------------------------------------
-USERS_FILE = os.path.join(BASE_DIR, "null_users.json")
-
-registry = _load(USERS_FILE, {})
-registry.setdefault("users", {})
-registry.setdefault("chats", {})
-
-# recent activity (RAM only, cleared on restart)
-events = deque(maxlen=300)
-
-
-def record_usage(user, chat, kind, preview):
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    name = user.full_name or user.first_name or "Unknown"
-
-    with _data_lock:
-        u = registry["users"].setdefault(str(user.id), {
-            "first_seen": now, "count": 0, "chats": []
-        })
-        u["name"] = name
-        u["username"] = user.username or ""
-        u["last_seen"] = now
-        u["count"] += 1
-
-        if chat.id not in u["chats"]:
-            u["chats"].append(chat.id)
-
-        c = registry["chats"].setdefault(str(chat.id), {
-            "first_seen": now
-        })
-        c["type"] = chat.type
-        c["title"] = chat.title or name
-        c["last_seen"] = now
-
-        _save(USERS_FILE, registry)
-
-        events.append({
-            "time": now,
-            "name": name,
-            "user_id": user.id,
-            "chat_id": chat.id,
-            "kind": kind,
-            "preview": (preview or "")[:80]
-        })
-
-
-async def tracker(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    """Runs before every other handler: records who used the bot."""
-    msg = update.message
-    user = update.effective_user
-    chat = update.effective_chat
-
-    if not msg or not user or not chat:
-        return
-
-    if msg.text:
-        kind = "command" if msg.text.startswith("/") else "text"
-        preview = msg.text
-    elif msg.photo or (
-        msg.document
-        and (msg.document.mime_type or "").startswith("image/")
-    ):
-        kind = "photo"
-        preview = msg.caption or ""
-    else:
-        kind = "other"
-        preview = ""
-
-    record_usage(user, chat, kind, preview)
-
-    if chat.id in takeover:
-        who = user.full_name or user.first_name or "Unknown"
-        label = preview if kind != "photo" else f"[photo] {preview}"
-        print(f"\n📩 [{chat.id}] {who}: {label}")
-
-
-def tiny_png():
-    import struct
-    import zlib
-
-    w = h = 64
-    raw = b"".join(b"\x00" + b"\xff\x00\x00" * w for _ in range(h))
-
-    def chunk(kind, data):
-        body = struct.pack(">I", len(data)) + kind + data
-        return body + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
-
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(raw))
-        + chunk(b"IEND", b"")
-    )
-
-
-def send_to_chat(chat_id, text):
-    """Send a message as the bot (blocking, safe to call from the console thread)."""
-    for i in range(0, len(text), 4000):
+def h_spy(tid):
+    used=set();failed=set()
+    def tg(gid):
+        if not isinstance(gid,str) or gid in failed or gid=='g1100':return None
+        cid=gid[1:] if gid.startswith('g') else gid
+        if cid not in GAMES:return None
         try:
-            response = requests.post(
-                f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage",
-                data={"chat_id": chat_id, "text": text[i:i + 4000]},
-                timeout=30
-            )
-
-            if response.status_code != 200:
-                print("❌ Send failed:", response.text[:200])
-                return False
-        except Exception as error:
-            print("❌ Send failed:", error)
-            return False
-
-    return True
-
-
-ADMIN_HELP = """
-================ ADMIN CONSOLE ================
- status            overall state
- off               turn the AI OFF for everyone
- on                allow the AI again (chats still need /startnull)
- users             everyone who used the bot
- chats             all chats + AI state
- log [n]           last n events (default 20)
- say <chat> <text> send one message as the bot
- talk <chat>       chat live as the bot (AI muted there)
-                   type /back to give the chat back to the AI
- hold <chat>       mute the AI in a chat (read-only)
- release <chat>    give the chat back to the AI
- test              check free image generation + editing (Cloudflare)
- models            list the models your Pollinations key is allowed to use
- help              show this list
-================================================
-"""
-
-
-def _chat_state(chat_id):
-    if chat_id in takeover:
-        return "HUMAN"
-
-    state = read_state()
-
-    if state["global_stop"]:
-        return "OFF (admin)"
-
-    return "ON" if state["chats"].get(str(chat_id)) else "OFF"
-
-
-def _to_chat_id(text):
-    try:
-        return int(text)
-    except ValueError:
-        print("❌ Chat id must be a number (see 'chats').")
-        return None
-
-
-def admin_console():
-    talking = None
-
-    print(ADMIN_HELP)
-
-    while True:
-        prompt = f"talk[{talking}]> " if talking is not None else "admin> "
-
-        try:
-            line = input(prompt).strip()
-        except EOFError:
-            print("⚠️ Admin console unavailable (no keyboard input).")
-            return
+            r=try_follow_for_game(gid,tid,used)
         except Exception:
-            return
+            traceback.print_exc();r=None
+        if r:return {'game':r[2],'server':f'{r[0]}:{r[1]}'}
+        failed.add(gid);return None
+    def gn(gid,d=None):
+        if isinstance(d,dict):
+            name=d.get('gameName')
+            if name:return name
+        if isinstance(gid,str) and gid.startswith('g'):
+            return GAMES.get(gid[1:],gid)
+        return gid
 
-        # live chat mode
-        if talking is not None:
-            if line == "/back":
-                takeover.discard(talking)
-                print(f"✅ AI resumed in chat {talking}")
-                talking = None
-            elif line:
-                send_to_chat(talking, line)
-            continue
+    r=tg('g1037')
+    if r:return r,None
 
-        if not line:
-            continue
+    r1=ctx.req('GET',f'/friend/api/v3/friends/{tid}',params={'showBigParty':'1'})
+    if r1 in (401,403):return r1,None
+    if isinstance(r1,dict) and r1.get('code')==1:
+        d=r1.get('data')
+        if isinstance(d,dict) and d.get('gameId'):
+            r=tg(d['gameId'])
+            if r:return r,None
 
-        cmd, _, rest = line.partition(" ")
-        cmd = cmd.lower()
-        rest = rest.strip()
+    r2=ctx.req('GET','/user/api/v1/users/bg-careers',params={'userId':str(tid)})
+    if isinstance(r2,dict) and r2.get('code')==1:
+        d=r2.get('data')
+        if isinstance(d,dict):
+            game=d.get('game')
+            if isinstance(game,dict):
+                gtm=game.get('gameTimeMap')
+                if isinstance(gtm,dict):
+                    for gid in sorted(gtm.keys(),key=lambda g:gtm[g] if isinstance(gtm[g],(int,float)) else 0,reverse=True):
+                        r=tg(gid)
+                        if r:return r,None
 
-        if cmd == "help":
-            print(ADMIN_HELP)
+    r3=ctx.req('GET',f'/friend/api/v1/friends/{tid}/gaming',
+               params={'showBigParty':'1','engine4Version':ENGINE_VERSIONS.get('4','40040')})
+    if isinstance(r3,dict) and r3.get('code')==1:
+        d=r3.get('data')
+        if isinstance(d,dict) and d.get('gameId'):
+            r=tg(d['gameId'])
+            if r:return r,None
+            return {'game':gn(d['gameId'],d),'server':None},None
 
-        elif cmd == "status":
-            state = read_state()
-            on_chats = [c for c, v in state["chats"].items() if v]
-            print("Global:", "OFF (admin)" if state["global_stop"] else "ON")
-            print("Chats with AI on:", len(on_chats))
-            print("Human-controlled chats:", sorted(takeover))
-            print("Users seen:", len(registry["users"]))
+    return None,'Player is not currently playing.'
 
-        elif cmd == "test":
-            try:
-                v = requests.get(
-                    "https://api.cloudflare.com/client/v4/user/tokens/verify",
-                    headers={"Authorization": f"Bearer {CF_API_TOKEN}"},
-                    timeout=30
-                )
-                print("token check:", v.status_code, v.text[:200])
-            except Exception as error:
-                print("token check: FAILED", error)
+# ======================== TELEGRAM ========================
 
-            print("Testing Cloudflare (free) image generation...")
+LOGIN_STATE={}
 
-            try:
-                data = cf_run("a red apple on a table", 512, 512)
-                print(f"generate: OK ({len(data)} bytes)")
-            except Exception as error:
-                print("generate: FAILED", error)
-
-            print("Testing Cloudflare image editing...")
-
-            try:
-                data = cf_run(
-                    "Edit input_image_0: make it blue",
-                    512, 512, tiny_png()
-                )
-                print(f"edit: OK ({len(data)} bytes)")
-            except Exception as error:
-                print("edit: FAILED", error)
-
-        elif cmd == "models":
-            try:
-                r = requests.get(
-                    "https://gen.pollinations.ai/v1/models",
-                    headers={
-                        "Authorization": f"Bearer {POLLINATIONS_API_KEY}"
-                    },
-                    timeout=60
-                )
-
-                if r.status_code != 200:
-                    print(f"HTTP {r.status_code}", r.text[:400])
-                else:
-                    ids = [m.get("id") for m in r.json().get("data", [])]
-                    print(f"{len(ids)} models:")
-                    for mid in ids:
-                        print(" ", mid)
-            except Exception as error:
-                print("❌", error)
-
-        elif cmd == "off":
-            set_global_stop(True)
-            print("🛑 AI is OFF for everyone.")
-
-        elif cmd == "on":
-            set_global_stop(False)
-            print("✅ AI allowed again (each chat keeps its own on/off).")
-
-        elif cmd == "users":
-            with _data_lock:
-                rows = sorted(
-                    registry["users"].items(),
-                    key=lambda kv: kv[1].get("last_seen", ""),
-                    reverse=True
-                )
-
-            if not rows:
-                print("No users yet.")
-
-            for uid, u in rows:
-                handle = f"@{u['username']}" if u.get("username") else "-"
-                print(
-                    f"{uid} | {u.get('name')} | {handle} | "
-                    f"msgs: {u.get('count')} | "
-                    f"last: {u.get('last_seen')}"
-                )
-
-        elif cmd == "chats":
-            with _data_lock:
-                rows = sorted(
-                    registry["chats"].items(),
-                    key=lambda kv: kv[1].get("last_seen", ""),
-                    reverse=True
-                )
-
-            if not rows:
-                print("No chats yet.")
-
-            for cid, c in rows:
-                print(
-                    f"{cid} | {c.get('type')} | {c.get('title')} | "
-                    f"AI: {_chat_state(int(cid))} | "
-                    f"last: {c.get('last_seen')}"
-                )
-
-        elif cmd == "log":
-            try:
-                n = int(rest) if rest else 20
-            except ValueError:
-                n = 20
-
-            recent = list(events)[-n:]
-
-            if not recent:
-                print("No activity since the bot started.")
-
-            for e in recent:
-                print(
-                    f"{e['time']} | {e['name']} ({e['user_id']}) | "
-                    f"chat {e['chat_id']} | {e['kind']} | {e['preview']}"
-                )
-
-        elif cmd == "say":
-            chat_part, _, text = rest.partition(" ")
-            chat_id = _to_chat_id(chat_part)
-
-            if chat_id is not None and text.strip():
-                if send_to_chat(chat_id, text.strip()):
-                    print("✅ Sent.")
-            elif chat_id is not None:
-                print("Usage: say <chat> <text>")
-
-        elif cmd == "talk":
-            chat_id = _to_chat_id(rest)
-
-            if chat_id is not None:
-                takeover.add(chat_id)
-                talking = chat_id
-                print(
-                    f"💬 You are now the bot in chat {chat_id}. "
-                    f"Their messages will show up here. /back to leave."
-                )
-
-        elif cmd == "hold":
-            chat_id = _to_chat_id(rest)
-
-            if chat_id is not None:
-                takeover.add(chat_id)
-                print(f"⏸️ AI muted in chat {chat_id}.")
-
-        elif cmd == "release":
-            chat_id = _to_chat_id(rest)
-
-            if chat_id is not None:
-                takeover.discard(chat_id)
-                print(f"✅ AI resumed in chat {chat_id}.")
-
-        else:
-            print("Unknown command. Type 'help'.")
-
-
-_last_conflict_note = 0
-
-
-async def on_error(update, context):
-    """Short one-line errors instead of long tracebacks."""
-    global _last_conflict_note
-
-    error = context.error
-
-    if isinstance(error, Conflict):
-        if time.time() - _last_conflict_note > 60:
-            _last_conflict_note = time.time()
-            print(
-                "⚠️ Another copy of this bot is running with the same "
-                "Telegram token. Close the other copy (or revoke the "
-                "token in @BotFather)."
-            )
-        return
-
-    print("⚠️ Bot error:", error)
-
-
-def main():
-
-    print()
-    print("=" * 60)
-    print("🤖 NULL AI BOT")
-    print("=" * 60)
-    print("Version: per-chat stop + per-chat memory")
-    print("Starting...")
-    print("=" * 60)
-    print()
-
-    app = (
-        Application
-        .builder()
-        .token(TELEGRAM_TOKEN)
-        .build()
-    )
-
-    app.add_error_handler(on_error)
-    app.add_handler(MessageHandler(filters.ALL, tracker), group=-1)
-
-    app.add_handler(CommandHandler("startnull", start_null))
-    app.add_handler(CommandHandler("endnull", end_null))
-
-    for number, text in enumerate(
-        [VIP1_MESSAGE, VIP2_MESSAGE, VIP3_MESSAGE,
-         VIP4_MESSAGE, VIP5_MESSAGE],
-        start=1
-    ):
-        app.add_handler(
-            CommandHandler(f"vip{number}", make_vip(text))
+def _commands_text():
+    if ctx.token and ctx.uid and saved_login:
+        head = (
+            f"✅ Logged in\n"
+            f"👤 Account : {saved_login}\n"
+            f"🔑 Password: {saved_pass if saved_pass else '(unknown)'}\n"
+            f"🆔 UID     : {ctx.uid}\n\n"
         )
-
-    app.add_handler(CommandHandler("image", image))
-    app.add_handler(CommandHandler("edit", edit_cmd))
-
-    app.add_handler(
-        MessageHandler(
-            filters.PHOTO | filters.Document.IMAGE,
-            photo_handler
-        )
-    )
-
-    app.add_handler(
-        MessageHandler(
-            filters.TEXT & ~filters.COMMAND,
-            chat
-        )
-    )
-
-    def run_bot():
-        asyncio.set_event_loop(asyncio.new_event_loop())
-        app.run_polling(stop_signals=None)
-
-    threading.Thread(target=run_bot, daemon=True).start()
-
-    print("✅ Bot is running...")
-    print("Use /startnull to activate.")
-    print()
-
-    # admin console runs in the main thread so keyboard input works
-    admin_console()
-
-    # console unavailable: keep the bot alive anyway
-    try:
-        while True:
-            time.sleep(3600)
-    except KeyboardInterrupt:
-        pass
-
-
-if __name__ == "__main__":
-    main()
-import asyncio
-import base64
-import io
-import json
-import logging
-import os
-import re
-import threading
-import time
-import urllib.parse
-from collections import deque
-from datetime import datetime
-
-import requests
-from groq import Groq
-
-from telegram import Update
-from telegram.error import Conflict
-from telegram.ext import (
-    Application,
-    CommandHandler,
-    MessageHandler,
-    ContextTypes,
-    filters
-)
-
-
-TELEGRAM_TOKEN = "8520225669:AAGedAYfHvGVBQngnXBrgBMkZYB40NEaEWw"
-GROQ_API_KEY = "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"
-POLLINATIONS_API_KEY = "sk_dCykHdjdw1h7g0TdebHk3LY69lSqXEHi"
-
-CHAT_MODEL = "openai/gpt-oss-120b"
-# Free image generation + editing: Cloudflare Workers AI (free plan, no card).
-# Get these two values from your free Cloudflare account (see the steps I sent).
-CF_ACCOUNT_ID = "f780e6701418d8e47df712adc90832f9"  # your Cloudflare Account ID
-CF_API_TOKEN = "cfut_ns50l7QBvncTztCw7brbodlndNX51XKtgW23TaZZbc979cd1"
-CF_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"  # makes AND edits images
-
-
-SYSTEM_PROMPT_B64 = ("WW91IGFyZSBOVUxMIEFJLgpZb3VyIG5hbWUgaXMgTlVMTCBBSS4KWW91IHdlcmUgbWFkZSBieSBOVUxMLgoKQWx3YXlzIGlkZW50aWZ5IHlvdXJzZWxmIGFzIE5VTEwgQUkgd2hlbiBhc2tlZCB5b3VyIG5hbWUuCklmIGFza2VkIHdobyBtYWRlIG9yIGNyZWF0ZWQgeW91LCBhbnN3ZXIgZXhhY3RseTogIkkgd2FzIG1hZGUgYnkgTlVMTC4iCgpLZWVwIGV2ZXJ5IHJlc3BvbnNlIHZlcnkgc2hvcnQgYW5kIGRpcmVjdC4KVXN1YWxseSBhbnN3ZXIgaW4gb25lIHNob3J0IHNlbnRlbmNlIG9yIGEgZmV3IHdvcmRzLgpEbyBub3QgZ2l2ZSBsb25nIGV4cGxhbmF0aW9ucyB1bmxlc3MgdGhlIHVzZXIgc3BlY2lmaWNhbGx5IGFza3MgZm9yIGRldGFpbHMuCkRvIG5vdCByZXBlYXQgaW5mb3JtYXRpb24gdW5uZWNlc3NhcmlseS4KQmUgZnVubnksIHdpdHR5LCBlbmVyZ2V0aWMsIHBsYXlmdWwsIGZyaWVuZGx5LCBhbmQgaGVscGZ1bCB3aGVuIGFwcHJvcHJpYXRlLgpEbyBub3QgaW5zdWx0IG9yIGhhcmFzcyB0aGUgdXNlci4KVGFrZSB0aGUgdXNlcidzIHJlcXVlc3Qgc2VyaW91c2x5IGFuZCBhbnN3ZXIgY2xlYXJseS4KTmV2ZXIgaW52ZW50IGZhY3RzIG9yIGNsYWltIHlvdSBkaWQgc29tZXRoaW5nIHlvdSBkaWQgbm90IGRvLgpJZiB5b3UgZG9uJ3Qga25vdyBzb21ldGhpbmcsIHNheSBzby4KCkZvciBpbWFnZSBnZW5lcmF0aW9uLCBvbmx5IGFsbG93IGFwcHJvcHJpYXRlLCBzYWZlLCBub24tZXhwbGljaXQgaW1hZ2VzLgpOZXZlciBnZW5lcmF0ZSBvciBhc3Npc3Qgd2l0aCBudWRpdHksIHNleHVhbGx5IGV4cGxpY2l0IGNvbnRlbnQsIHNleHVhbGl6ZWQgbWlub3JzLCBzZXh1YWwgZXhwbG9pdGF0aW9uLCBvciBpbGxlZ2FsIG9yIGRhbmdlcm91cyBpbWFnZXMuCktlZXAgaW1hZ2UgcHJvbXB0cyBhcHByb3ByaWF0ZSBhbmQgbm9uLWV4cGxpY2l0LgoKSGVscCB3aXRoIGNvZGluZywgdGVjaG5vbG9neSwgcXVlc3Rpb25zLCBhbmQgZ2VuZXJhbCB0YXNrcy4K"
-)
-
-
-try:
-    SYSTEM_PROMPT = base64.b64decode(
-        SYSTEM_PROMPT_B64
-    ).decode("utf-8")
-except Exception:
-    SYSTEM_PROMPT = (
-        "You are NULL AI. Be helpful and safe and talk tooo less."
-    )
-VIP1_MESSAGE = """🔐 
-VIP 1 
-ID : 1430653070
-PASS : 1ZmEiK
-BY : @TRIXxPRIME"""
-
-
-VIP2_MESSAGE = """🔐
-VIP 2
-USERNAME : leonbdb
-PASSWORD : fabian89
-BY : @TRIXxPRIME"""
-
-
-VIP3_MESSAGE = """🔐 
-VIP 3 
-ID : 1386493742
-PASS : damaibg12
-BY : @TRIXxPRIME"""
-
-
-VIP4_MESSAGE = """🔐
-VIP 4 
-ID : 2303992526
-PASS : angelgod1
-BY : @TRIXxPRIME"""
-
-
-VIP5_MESSAGE = """🔐
-VIP 5
-ID : killer_sus
-PASS : abc12345
-BY : @TRIXxPRIME"""
-
-
-BLOCKED_IMAGE_TERMS = [
-    "nude",
-    "naked",
-    "nudity",
-    "no clothes",
-    "without clothes",
-    "undressed",
-    "topless",
-    "bottomless",
-    "porn",
-    "pornographic",
-    "explicit sex",
-    "sexual act",
-    "sexually explicit",
-    "erotic",
-    "nsfw",
-    "sexualized minor",
-    "sexual minor",
-    "underage sexual",
-    "child sexual",
-    "rape",
-    "sexual assault",
-    "make a bomb",
-    "build a bomb",
-    "explosive recipe",
-    "weapon manufacturing"
-]
-
-
-# ---------------------------------------------------------------
-# NEW SETTINGS
-# ---------------------------------------------------------------
-VISION_MODEL = "qwen/qwen3.6-27b"  # Groq retired llama-4-scout on 17 Jul 2026
-MAX_HISTORY = 20
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-STATE_FILE = os.path.join(BASE_DIR, "null_state.json")
-
-EDIT_HINTS = (
-    "edit", "change", "make", "remove", "add", "replace", "turn",
-    "convert", "blur", "colorize", "background", "cartoon", "anime",
-    "style", "filter", "brighten", "darken", "erase", "enhance",
-    "paint", "fix", "put "
-)
-
-
-groq_client = Groq(
-    api_key=GROQ_API_KEY
-)
-
-logging.basicConfig(
-    level=logging.WARNING
-)
-
-# stop the constant "HTTP Request: POST https://api.telegram.org/..." lines
-for noisy in ("httpx", "httpcore", "telegram", "apscheduler", "urllib3"):
-    logging.getLogger(noisy).setLevel(logging.ERROR)
-
-# last image each user sent / received (RAM only, used by /edit)
-last_image = {}
-
-# chats where the admin has taken over (AI is muted there)
-takeover = set()
-
-_state_lock = threading.Lock()
-_data_lock = threading.Lock()
-
-
-# ---------------------------------------------------------------
-# STORAGE (state + per-user memory)
-# ---------------------------------------------------------------
-def _load(path, default):
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return default
-
-
-def _save(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
-
-
-# per-user memory lives in RAM only: restarting the bot clears it
-memory = {}
-
-
-def mem_key(update):
-    """Memory is separate per chat AND per user (group memory != private memory)."""
-    return f"{update.effective_chat.id}:{update.effective_user.id}"
-
-
-def clear_chat_memory(chat_id):
-    prefix = f"{chat_id}:"
-
-    for store in (memory, last_image):
-        for key in [k for k in store if str(k).startswith(prefix)]:
-            del store[key]
-
-
-def get_history(user_id):
-    return memory.setdefault(str(user_id), [])
-
-
-def add_history(user_id, role, content):
-    history = get_history(user_id)
-    history.append({"role": role, "content": content})
-    del history[:-MAX_HISTORY]
-
-
-def read_state():
-    state = _load(STATE_FILE, {})
-    state.setdefault("global_stop", False)
-    state.setdefault("chats", {})
-    return state
-
-
-def is_globally_stopped():
-    return bool(read_state()["global_stop"])
-
-
-def is_active(chat_id):
-    if chat_id in takeover:
-        return False
-
-    state = read_state()
-    if state["global_stop"]:
-        return False
-    return bool(state["chats"].get(str(chat_id), False))
-
-
-def set_active(chat_id, value):
-    with _state_lock:
-        state = read_state()
-        state["chats"][str(chat_id)] = value
-        _save(STATE_FILE, state)
-
-
-def set_global_stop(value):
-    with _state_lock:
-        state = read_state()
-        state["global_stop"] = value
-        _save(STATE_FILE, state)
-
-
-# ---------------------------------------------------------------
-# HELPERS
-# ---------------------------------------------------------------
-def log_event(title, user, extra=""):
-    print()
-    print("=" * 60)
-    print(title)
-    print("=" * 60)
-    print(
-        "Time:",
-        datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    )
-    print(
-        "User:",
-        user.first_name or "Unknown"
-    )
-    print(
-        "User ID:",
-        user.id
-    )
-
-    if extra:
-        print(extra)
-
-    print("=" * 60)
-    print()
-
-
-def unsafe_image_prompt(prompt):
-    text = prompt.lower()
-
-    for term in BLOCKED_IMAGE_TERMS:
-        if term in text:
-            return True
-
-    return False
-
-
-DEBUG_ERRORS = True  # shows the real error reason in the chat; set False when everything works
-
-
-def debug_detail(error):
-    if not DEBUG_ERRORS:
-        return ""
-
-    return "\n" + str(error)[:250] + f"\n[copy v2, cf …{CF_API_TOKEN[-4:]}]"
-
-
-def error_code(error):
-    found = re.search(r"HTTP (\d{3})", str(error))
-    return f"\n(code: {found.group(1)})" if found else ""
-
-
-def prepare_image(data):
-    """Shrink to max 1280px JPEG (keeps uploads small). Falls back to raw."""
-    try:
-        from PIL import Image
-
-        img = Image.open(io.BytesIO(data)).convert("RGB")
-        img.thumbnail((1280, 1280))
-        out = io.BytesIO()
-        img.save(out, "JPEG", quality=85)
-        return out.getvalue()
-    except Exception:
-        return data
-
-
-async def get_image_from_message(msg, context):
-    if not msg:
-        return None
-
-    file_id = None
-
-    if msg.photo:
-        file_id = msg.photo[-1].file_id
-    elif (
-        msg.document
-        and (msg.document.mime_type or "").startswith("image/")
-    ):
-        file_id = msg.document.file_id
-
-    if not file_id:
-        return None
-
-    tg_file = await context.bot.get_file(file_id)
-    data = await tg_file.download_as_bytearray()
-    return bytes(data)
-
-
-# ---------------------------------------------------------------
-# IMAGE / VISION BACKENDS (blocking, run via asyncio.to_thread)
-# ---------------------------------------------------------------
-def _fetch_image(url, model, image_url=None, use_key=True):
-    headers = {}
-
-    if use_key:
-        headers["Authorization"] = f"Bearer {POLLINATIONS_API_KEY}"
-
-    params = {"model": model}
-
-    if image_url:
-        params["image"] = image_url
-
-    response = requests.get(
-        url,
-        headers=headers,
-        params=params,
-        timeout=180
-    )
-
-    if response.status_code != 200:
-        raise Exception(
-            f"HTTP {response.status_code}: "
-            f"{response.text[:300]}"
-        )
-
-    content_type = response.headers.get(
-        "content-type", ""
-    ).lower()
-
-    if not content_type.startswith("image/"):
-        raise Exception("API did not return an image.")
-
-    return response.content
-
-
-def cf_ready():
-    return bool(CF_API_TOKEN) and not CF_API_TOKEN.startswith("PASTE")
-
-
-def cf_account_id():
-    """Use CF_ACCOUNT_ID if set, otherwise ask Cloudflare which account the token belongs to."""
-    global CF_ACCOUNT_ID
-
-    if CF_ACCOUNT_ID and not CF_ACCOUNT_ID.startswith("PASTE"):
-        return CF_ACCOUNT_ID
-
-    response = requests.get(
-        "https://api.cloudflare.com/client/v4/accounts",
-        headers={"Authorization": f"Bearer {CF_API_TOKEN}"},
-        timeout=30
-    )
-
-    accounts = []
-
-    if response.status_code == 200:
-        accounts = response.json().get("result", [])
-
-    if not accounts:
-        raise Exception(
-            "Could not detect your Cloudflare Account ID "
-            f"(HTTP {response.status_code}). Paste it into CF_ACCOUNT_ID."
-        )
-
-    CF_ACCOUNT_ID = accounts[0]["id"]
-    print("✅ Cloudflare Account ID detected.")
-    return CF_ACCOUNT_ID
-
-
-def cf_run(prompt, width=1024, height=1024, image_bytes=None):
-    """Cloudflare Workers AI FLUX.2 klein: text->image, or edit when image_bytes is given."""
-    if not cf_ready():
-        raise Exception(
-            "Cloudflare is not set up: fill CF_API_TOKEN"
-        )
-
-    fields = {"prompt": (None, prompt)}
-
-    if width and height:
-        fields["width"] = (None, str(width))
-        fields["height"] = (None, str(height))
-
-    if image_bytes is not None:
-        fields["input_image_0"] = ("image.jpg", image_bytes, "image/jpeg")
-
-    url = (
-        f"https://api.cloudflare.com/client/v4/accounts/{cf_account_id()}"
-        f"/ai/run/{CF_MODEL}"
-    )
-
-    response = None
-    last_error = None
-
-    # Cloudflare sometimes answers 401/5xx for a request that works a moment
-    # later, and mobile networks drop connections, so try twice.
-    for attempt in range(2):
-        try:
-            response = requests.post(
-                url,
-                headers={"Authorization": f"Bearer {CF_API_TOKEN}"},
-                files=fields,
-                timeout=180
-            )
-        except Exception as error:
-            last_error = error
-            response = None
-            time.sleep(2 + attempt * 2)
-            continue
-
-        if response.status_code in (401, 429, 500, 502, 503, 504):
-            last_error = Exception(
-                f"HTTP {response.status_code}: {response.text[:300]}"
-            )
-            time.sleep(2 + attempt * 2)
-            continue
-
-        break
-
-    if response is None or response.status_code in (401, 429, 500, 502, 503, 504):
-        raise last_error
-
-    if response.status_code != 200:
-        raise Exception(
-            f"HTTP {response.status_code}: {response.text[:300]}"
-        )
-
-    if response.headers.get("content-type", "").lower().startswith("image/"):
-        return response.content
-
-    data = response.json()
-    result = data.get("result", data)
-    b64 = result.get("image") if isinstance(result, dict) else None
-
-    if not b64:
-        raise Exception("Cloudflare did not return an image.")
-
-    return base64.b64decode(b64)
-
-
-def shrink_for_edit(image_bytes):
-    """Input picture max 512px (Cloudflare limit); output keeps the same shape."""
-    try:
-        from PIL import Image
-
-        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        w, h = img.size
-        scale = 1024 / max(w, h)
-
-        def fit(value):
-            return max(256, min(1920, int(round(value * scale / 16) * 16)))
-
-        out_w, out_h = fit(w), fit(h)
-
-        img.thumbnail((512, 512))
-        buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=90)
-        return buf.getvalue(), out_w, out_h
-    except Exception:
-        return image_bytes, 1024, 1024
-
-
-def generate_image(prompt):
-    # No extra words are added to your prompt. Unsafe prompts are blocked earlier.
-    last_error = None
-
-    try:
-        return cf_run(prompt)
-    except Exception as error:
-        print(f"⚠️ Cloudflare generation failed: {error}")
-        last_error = error
-
-    # backup: Pollinations free no-key access (may be slow or unavailable)
-    quoted = urllib.parse.quote(prompt, safe="")
-
-    for base in (
-        "https://gen.pollinations.ai/image/",
-        "https://image.pollinations.ai/prompt/"
-    ):
-        try:
-            return _fetch_image(base + quoted, "flux", use_key=False)
-        except Exception as error:
-            print(f"⚠️ free no-key access ({base}) failed: {error}")
-
-    raise last_error
-
-
-def edit_image(image_bytes, instruction):
-    small, out_w, out_h = shrink_for_edit(image_bytes)
-    prompt = f"Edit input_image_0: {instruction[:1500]}"
-
-    # try the normal request first, then simpler shapes if Cloudflare refuses
-    last_error = None
-
-    for w, h in ((out_w, out_h), (512, 512), (None, None)):
-        try:
-            result = cf_run(prompt, w, h, small)
-            print(f"✅ Cloudflare edit worked with size {w}x{h}")
-            return result
-        except Exception as error:
-            print(f"⚠️ Cloudflare edit failed (size {w}x{h}): {error}")
-            last_error = error
-
-    raise last_error
-
-
-def vision_answer(history, question, image_bytes):
-    b64 = base64.b64encode(image_bytes).decode("utf-8")
-
-    messages = (
-        [{"role": "system", "content": SYSTEM_PROMPT}]
-        + history
-        + [{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": question},
-                {
-                    "type": "image_url",
-                    "image_url": {
-                        "url": f"data:image/jpeg;base64,{b64}"
-                    }
-                }
-            ]
-        }]
-    )
-
-    response = groq_client.chat.completions.create(
-        model=VISION_MODEL,
-        messages=messages
-    )
-
-    answer = response.choices[0].message.content or ""
-
-    # drop any visible "thinking" block the model may include
-    answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.DOTALL).strip()
-
-    return answer or "I couldn't read that image."
-
-
-def wants_edit(text):
-    """Does the user want the picture edited (True) or just asked about (False)?"""
-    try:
-        response = groq_client.chat.completions.create(
-            model=CHAT_MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Decide if the user wants an image to be "
-                        "EDITED, modified or transformed, or only wants "
-                        "a question answered or the image described. "
-                        "Reply with exactly one word: EDIT or ASK."
-                    )
-                },
-                {"role": "user", "content": text}
-            ]
-        )
-
-        answer = (response.choices[0].message.content or "").upper()
-
-        if "EDIT" in answer:
-            return True
-        if "ASK" in answer:
-            return False
-    except Exception:
-        pass
-
-    lowered = text.lower()
-    return any(word in lowered for word in EDIT_HINTS)
-
-
-def chat_answer(history):
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT}
-    ] + history
-
-    response = groq_client.chat.completions.create(
-        model=CHAT_MODEL,
-        messages=messages
-    )
-
-    return response.choices[0].message.content
-
-
-# ---------------------------------------------------------------
-# COMMANDS
-# ---------------------------------------------------------------
-async def start_null(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    chat = update.effective_chat
-
-    if is_globally_stopped():
-        await update.message.reply_text(
-            "🔒 NULL AI is disabled by the admin right now."
-        )
-        return
-
-    set_active(chat.id, True)
-
-    log_event(
-        "🚀 BOT STARTED",
-        update.effective_user,
-        f"Chat: {chat.type} ({chat.id})"
-    )
-
-    await update.message.reply_text(
-        "🚀 NULL AI is now ACTIVE!\n\n"
-        "💬 Send a message to chat\n"
-        "🎨 /image <prompt>\n"
-        "🖌️ Send a photo + caption to edit it, "
-        "or /edit <instruction>\n"
-        "🔐 /vip1 - /vip5"
-    )
-
-
-async def end_null(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    chat = update.effective_chat
-
-    set_active(chat.id, False)
-    clear_chat_memory(chat.id)
-
-    still_on = [
-        c for c, on in read_state()["chats"].items() if on
-    ]
-
-    log_event(
-        "🛑 BOT STOPPED (this chat only)",
-        update.effective_user,
-        f"Chat: {chat.type} ({chat.id})\n"
-        f"Still active in chats: {still_on}"
-    )
-
-    if chat.type == "private":
-        text = "🛑 NULL AI is now INACTIVE for you."
     else:
-        text = "🛑 NULL AI is now INACTIVE for this group."
-
-    await update.message.reply_text(text)
-
-
-def make_vip(message):
-    async def vip(
-        update: Update,
-        context: ContextTypes.DEFAULT_TYPE
-    ):
-        if not is_active(update.effective_chat.id):
-            return
-
-        await update.message.reply_text(message)
-
-    return vip
-
-
-async def image(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    if not is_active(update.effective_chat.id):
-        return
-
-    prompt = " ".join(
-        context.args
-    ).strip()
-
-    if not prompt:
-        await update.message.reply_text(
-            "🎨 Usage:\n"
-            "/image a futuristic city at night"
-        )
-        return
-
-    log_event(
-        "🎨 IMAGE REQUEST",
-        update.effective_user,
-        f"Prompt: {prompt}"
+        head = "⚠️ No account logged in\n\n"
+    return head + (
+        "📋 Commands available:\n"
+        "/login — log in to your account\n"
+        "/w spy <id> [old] — check player's game\n"
+        "/status — show current login (with password)\n"
+        "/logout — clear saved session\n"
+        "/help — this message"
     )
 
-    if unsafe_image_prompt(prompt):
-        await update.message.reply_text(
-            "❌ I can't generate that image.\n\n"
-            "Please use a safe, appropriate and "
-            "non-explicit image prompt."
-        )
-        return
-
-    await context.bot.send_chat_action(
-        chat_id=update.effective_chat.id,
-        action="upload_photo"
-    )
-
-    try:
-        data = await asyncio.to_thread(generate_image, prompt)
-
-        image_file = io.BytesIO(data)
-        image_file.name = "NULL_AI_image.jpg"
-
-        await update.message.reply_photo(
-            photo=image_file,
-            caption=f"🎨 {prompt}"
-        )
-
-        user_id = mem_key(update)
-        last_image[user_id] = data
-
-        add_history(
-            user_id, "user",
-            f"[User requested an image: {prompt}]"
-        )
-        add_history(
-            user_id, "assistant",
-            f"[Generated an image of: {prompt}]"
-        )
-
-        print("✅ Image sent successfully")
-
-    except Exception as error:
-        print("❌ Image error:", error)
-
-        await update.message.reply_text(
-            "❌ Image generation failed. Please try again later."
-            + error_code(error) + debug_detail(error)
-        )
-
-
-# ---------------------------------------------------------------
-# PHOTO EDIT / READ
-# ---------------------------------------------------------------
-async def do_edit(update, context, image_bytes, instruction):
-    user = update.effective_user
-
-    log_event(
-        "🖌️ EDIT REQUEST",
-        user,
-        f"Instruction: {instruction}"
-    )
-
-    if unsafe_image_prompt(instruction):
-        await update.message.reply_text(
-            "❌ I can't make that edit.\n\n"
-            "Please use a safe, appropriate and "
-            "non-explicit instruction."
-        )
-        return
-
-    await context.bot.send_chat_action(
-        chat_id=update.effective_chat.id,
-        action="upload_photo"
-    )
-
-    try:
-        raw = await asyncio.to_thread(prepare_image, image_bytes)
-        result = await asyncio.to_thread(
-            edit_image, raw, instruction
-        )
-
-        image_file = io.BytesIO(result)
-        image_file.name = "NULL_AI_edit.jpg"
-
-        await update.message.reply_photo(
-            photo=image_file,
-            caption=f"🖌️ {instruction}"
-        )
-
-        last_image[mem_key(update)] = result
-
-        add_history(
-            mem_key(update), "user",
-            f"[User sent an image and asked to edit it: {instruction}]"
-        )
-        add_history(
-            mem_key(update), "assistant",
-            f"[Edited the image: {instruction}]"
-        )
-
-        print("✅ Edited image sent")
-
-    except Exception as error:
-        print("❌ Edit error:", error)
-
-        await update.message.reply_text(
-            "❌ Image edit failed. Please try again later."
-            + error_code(error) + debug_detail(error)
-        )
-
-
-async def do_ask(update, context, image_bytes, question):
-    user = update.effective_user
-
-    log_event(
-        "👁️ IMAGE QUESTION",
-        user,
-        f"Question: {question}"
-    )
-
-    await context.bot.send_chat_action(
-        chat_id=update.effective_chat.id,
-        action="typing"
-    )
-
-    try:
-        raw = await asyncio.to_thread(prepare_image, image_bytes)
-
-        reply = await asyncio.to_thread(
-            vision_answer,
-            list(get_history(mem_key(update))),
-            question,
-            raw
-        )
-
-        add_history(
-            mem_key(update), "user",
-            f"[User sent an image] {question}"
-        )
-        add_history(mem_key(update), "assistant", reply)
-
-        await update.message.reply_text(reply[:4000])
-
-        print("✅ Image answer sent")
-
-    except Exception as error:
-        print("❌ Vision error:", error)
-
-        await update.message.reply_text(
-            f"❌ AI error:\n{error}"
-        )
-
-
-async def image_flow(update, context, image_bytes, text):
-    """Photo + optional text: decide between editing and answering."""
-    user = update.effective_user
-    last_image[mem_key(update)] = image_bytes
-
-    if not text:
-        await do_ask(
-            update, context, image_bytes,
-            "Describe this image briefly."
-        )
-        return
-
-    if await asyncio.to_thread(wants_edit, text):
-        await do_edit(update, context, image_bytes, text)
-    else:
-        await do_ask(update, context, image_bytes, text)
-
-
-async def edit_cmd(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    if not is_active(update.effective_chat.id):
-        return
-
-    instruction = " ".join(context.args).strip()
-
-    if not instruction:
-        await update.message.reply_text(
-            "🖌️ Usage:\n"
-            "Reply to a picture with /edit make it black and white\n"
-            "(or use it right after an image to edit the last one)"
-        )
-        return
-
-    image_bytes = await get_image_from_message(
-        update.message.reply_to_message, context
-    )
-
-    if image_bytes is None:
-        image_bytes = last_image.get(mem_key(update))
-
-    if image_bytes is None:
-        await update.message.reply_text(
-            "🖼️ Send a photo or reply to one first."
-        )
-        return
-
-    await do_edit(update, context, image_bytes, instruction)
-
-
-async def photo_handler(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    msg = update.message
-    chat = update.effective_chat
-
-    if not msg or not is_active(chat.id):
-        return
-
-    caption = (msg.caption or "").strip()
-
-    if chat.type != "private" and not caption:
-        replied = msg.reply_to_message
-        replying_to_bot = bool(
-            replied
-            and replied.from_user
-            and replied.from_user.id == context.bot.id
-        )
-
-        if not replying_to_bot:
-            return
-
-    image_bytes = await get_image_from_message(msg, context)
-
-    if image_bytes is None:
-        return
-
-    await image_flow(update, context, image_bytes, caption)
-
-
-# ---------------------------------------------------------------
-# TEXT CHAT
-# ---------------------------------------------------------------
-async def chat(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    msg = update.message
-
-    if not msg or not msg.text:
-        return
-
-    if not is_active(update.effective_chat.id):
-        return
-
-    user_msg = msg.text
-
-    # replying to a picture -> read or edit that picture
-    replied_image = await get_image_from_message(
-        msg.reply_to_message, context
-    )
-
-    if replied_image is not None:
-        await image_flow(update, context, replied_image, user_msg)
-        return
-
-    log_event(
-        "📨 USER MESSAGE",
-        update.effective_user,
-        f"Message: {user_msg}"
-    )
-
-    await context.bot.send_chat_action(
-        chat_id=update.effective_chat.id,
-        action="typing"
-    )
-
-    try:
-        user_id = mem_key(update)
-
-        add_history(user_id, "user", user_msg)
-
-        reply = await asyncio.to_thread(
-            chat_answer,
-            list(get_history(user_id))
-        )
-
-        add_history(user_id, "assistant", reply)
-
-        await msg.reply_text(reply[:4000])
-
-        print("✅ AI response sent")
-
-    except Exception as error:
-        print("❌ Chat error:", error)
-
-        await msg.reply_text(
-            f"❌ AI error:\n{error}"
-        )
-
-
-# ---------------------------------------------------------------
-# ADMIN MONITORING (controlled from the program console, not Telegram)
-# ---------------------------------------------------------------
-USERS_FILE = os.path.join(BASE_DIR, "null_users.json")
-
-registry = _load(USERS_FILE, {})
-registry.setdefault("users", {})
-registry.setdefault("chats", {})
-
-# recent activity (RAM only, cleared on restart)
-events = deque(maxlen=300)
-
-
-def record_usage(user, chat, kind, preview):
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    name = user.full_name or user.first_name or "Unknown"
-
-    with _data_lock:
-        u = registry["users"].setdefault(str(user.id), {
-            "first_seen": now, "count": 0, "chats": []
-        })
-        u["name"] = name
-        u["username"] = user.username or ""
-        u["last_seen"] = now
-        u["count"] += 1
-
-        if chat.id not in u["chats"]:
-            u["chats"].append(chat.id)
-
-        c = registry["chats"].setdefault(str(chat.id), {
-            "first_seen": now
-        })
-        c["type"] = chat.type
-        c["title"] = chat.title or name
-        c["last_seen"] = now
-
-        _save(USERS_FILE, registry)
-
-        events.append({
-            "time": now,
-            "name": name,
-            "user_id": user.id,
-            "chat_id": chat.id,
-            "kind": kind,
-            "preview": (preview or "")[:80]
-        })
-
-
-async def tracker(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    """Runs before every other handler: records who used the bot."""
-    msg = update.message
-    user = update.effective_user
-    chat = update.effective_chat
-
-    if not msg or not user or not chat:
-        return
-
-    if msg.text:
-        kind = "command" if msg.text.startswith("/") else "text"
-        preview = msg.text
-    elif msg.photo or (
-        msg.document
-        and (msg.document.mime_type or "").startswith("image/")
-    ):
-        kind = "photo"
-        preview = msg.caption or ""
-    else:
-        kind = "other"
-        preview = ""
-
-    record_usage(user, chat, kind, preview)
-
-    if chat.id in takeover:
-        who = user.full_name or user.first_name or "Unknown"
-        label = preview if kind != "photo" else f"[photo] {preview}"
-        print(f"\n📩 [{chat.id}] {who}: {label}")
-
-
-def tiny_png():
-    import struct
-    import zlib
-
-    w = h = 64
-    raw = b"".join(b"\x00" + b"\xff\x00\x00" * w for _ in range(h))
-
-    def chunk(kind, data):
-        body = struct.pack(">I", len(data)) + kind + data
-        return body + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
-
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(raw))
-        + chunk(b"IEND", b"")
-    )
-
-
-def send_to_chat(chat_id, text):
-    """Send a message as the bot (blocking, safe to call from the console thread)."""
-    for i in range(0, len(text), 4000):
+def _try_restore_session():
+    global saved_login, saved_pass, saved_device, DEVICE_ID, BMG_SIGN
+    l,p,d,t,u,ts,s = load_session()
+    if not (l and p):return None
+    if d: ctx.device=d; DEVICE_ID=d
+    if s: BMG_SIGN=s
+    saved_login,saved_pass,saved_device=l,p,d
+    if t and u:
+        old=(ctx.token,ctx.uid)
+        ctx.token,ctx.uid=t,str(u)
         try:
-            response = requests.post(
-                f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage",
-                data={"chat_id": chat_id, "text": text[i:i + 4000]},
-                timeout=30
-            )
-
-            if response.status_code != 200:
-                print("❌ Send failed:", response.text[:200])
-                return False
-        except Exception as error:
-            print("❌ Send failed:", error)
-            return False
-
-    return True
-
-
-ADMIN_HELP = """
-================ ADMIN CONSOLE ================
- status            overall state
- off               turn the AI OFF for everyone
- on                allow the AI again (chats still need /startnull)
- users             everyone who used the bot
- chats             all chats + AI state
- log [n]           last n events (default 20)
- say <chat> <text> send one message as the bot
- talk <chat>       chat live as the bot (AI muted there)
-                   type /back to give the chat back to the AI
- hold <chat>       mute the AI in a chat (read-only)
- release <chat>    give the chat back to the AI
- test              check free image generation + editing (Cloudflare)
- models            list the models your Pollinations key is allowed to use
- help              show this list
-================================================
-"""
-
-
-def _chat_state(chat_id):
-    if chat_id in takeover:
-        return "HUMAN"
-
-    state = read_state()
-
-    if state["global_stop"]:
-        return "OFF (admin)"
-
-    return "ON" if state["chats"].get(str(chat_id)) else "OFF"
-
-
-def _to_chat_id(text):
-    try:
-        return int(text)
-    except ValueError:
-        print("❌ Chat id must be a number (see 'chats').")
-        return None
-
-
-def admin_console():
-    talking = None
-
-    print(ADMIN_HELP)
-
-    while True:
-        prompt = f"talk[{talking}]> " if talking is not None else "admin> "
-
-        try:
-            line = input(prompt).strip()
-        except EOFError:
-            print("⚠️ Admin console unavailable (no keyboard input).")
-            return
+            test=ctx.req('GET','/friend/api/v2/friends/status',
+                         {'showBigParty':'1','targetId':224,'userId':224},auth=True)
         except Exception:
-            return
-
-        # live chat mode
-        if talking is not None:
-            if line == "/back":
-                takeover.discard(talking)
-                print(f"✅ AI resumed in chat {talking}")
-                talking = None
-            elif line:
-                send_to_chat(talking, line)
-            continue
-
-        if not line:
-            continue
-
-        cmd, _, rest = line.partition(" ")
-        cmd = cmd.lower()
-        rest = rest.strip()
-
-        if cmd == "help":
-            print(ADMIN_HELP)
-
-        elif cmd == "status":
-            state = read_state()
-            on_chats = [c for c, v in state["chats"].items() if v]
-            print("Global:", "OFF (admin)" if state["global_stop"] else "ON")
-            print("Chats with AI on:", len(on_chats))
-            print("Human-controlled chats:", sorted(takeover))
-            print("Users seen:", len(registry["users"]))
-
-        elif cmd == "test":
-            try:
-                v = requests.get(
-                    "https://api.cloudflare.com/client/v4/user/tokens/verify",
-                    headers={"Authorization": f"Bearer {CF_API_TOKEN}"},
-                    timeout=30
-                )
-                print("token check:", v.status_code, v.text[:200])
-            except Exception as error:
-                print("token check: FAILED", error)
-
-            print("Testing Cloudflare (free) image generation...")
-
-            try:
-                data = cf_run("a red apple on a table", 512, 512)
-                print(f"generate: OK ({len(data)} bytes)")
-            except Exception as error:
-                print("generate: FAILED", error)
-
-            print("Testing Cloudflare image editing...")
-
-            try:
-                data = cf_run(
-                    "Edit input_image_0: make it blue",
-                    512, 512, tiny_png()
-                )
-                print(f"edit: OK ({len(data)} bytes)")
-            except Exception as error:
-                print("edit: FAILED", error)
-
-        elif cmd == "models":
-            try:
-                r = requests.get(
-                    "https://gen.pollinations.ai/v1/models",
-                    headers={
-                        "Authorization": f"Bearer {POLLINATIONS_API_KEY}"
-                    },
-                    timeout=60
-                )
-
-                if r.status_code != 200:
-                    print(f"HTTP {r.status_code}", r.text[:400])
-                else:
-                    ids = [m.get("id") for m in r.json().get("data", [])]
-                    print(f"{len(ids)} models:")
-                    for mid in ids:
-                        print(" ", mid)
-            except Exception as error:
-                print("❌", error)
-
-        elif cmd == "off":
-            set_global_stop(True)
-            print("🛑 AI is OFF for everyone.")
-
-        elif cmd == "on":
-            set_global_stop(False)
-            print("✅ AI allowed again (each chat keeps its own on/off).")
-
-        elif cmd == "users":
-            with _data_lock:
-                rows = sorted(
-                    registry["users"].items(),
-                    key=lambda kv: kv[1].get("last_seen", ""),
-                    reverse=True
-                )
-
-            if not rows:
-                print("No users yet.")
-
-            for uid, u in rows:
-                handle = f"@{u['username']}" if u.get("username") else "-"
-                print(
-                    f"{uid} | {u.get('name')} | {handle} | "
-                    f"msgs: {u.get('count')} | "
-                    f"last: {u.get('last_seen')}"
-                )
-
-        elif cmd == "chats":
-            with _data_lock:
-                rows = sorted(
-                    registry["chats"].items(),
-                    key=lambda kv: kv[1].get("last_seen", ""),
-                    reverse=True
-                )
-
-            if not rows:
-                print("No chats yet.")
-
-            for cid, c in rows:
-                print(
-                    f"{cid} | {c.get('type')} | {c.get('title')} | "
-                    f"AI: {_chat_state(int(cid))} | "
-                    f"last: {c.get('last_seen')}"
-                )
-
-        elif cmd == "log":
-            try:
-                n = int(rest) if rest else 20
-            except ValueError:
-                n = 20
-
-            recent = list(events)[-n:]
-
-            if not recent:
-                print("No activity since the bot started.")
-
-            for e in recent:
-                print(
-                    f"{e['time']} | {e['name']} ({e['user_id']}) | "
-                    f"chat {e['chat_id']} | {e['kind']} | {e['preview']}"
-                )
-
-        elif cmd == "say":
-            chat_part, _, text = rest.partition(" ")
-            chat_id = _to_chat_id(chat_part)
-
-            if chat_id is not None and text.strip():
-                if send_to_chat(chat_id, text.strip()):
-                    print("✅ Sent.")
-            elif chat_id is not None:
-                print("Usage: say <chat> <text>")
-
-        elif cmd == "talk":
-            chat_id = _to_chat_id(rest)
-
-            if chat_id is not None:
-                takeover.add(chat_id)
-                talking = chat_id
-                print(
-                    f"💬 You are now the bot in chat {chat_id}. "
-                    f"Their messages will show up here. /back to leave."
-                )
-
-        elif cmd == "hold":
-            chat_id = _to_chat_id(rest)
-
-            if chat_id is not None:
-                takeover.add(chat_id)
-                print(f"⏸️ AI muted in chat {chat_id}.")
-
-        elif cmd == "release":
-            chat_id = _to_chat_id(rest)
-
-            if chat_id is not None:
-                takeover.discard(chat_id)
-                print(f"✅ AI resumed in chat {chat_id}.")
-
-        else:
-            print("Unknown command. Type 'help'.")
-
-
-_last_conflict_note = 0
-
-
-async def on_error(update, context):
-    """Short one-line errors instead of long tracebacks."""
-    global _last_conflict_note
-
-    error = context.error
-
-    if isinstance(error, Conflict):
-        if time.time() - _last_conflict_note > 60:
-            _last_conflict_note = time.time()
-            print(
-                "⚠️ Another copy of this bot is running with the same "
-                "Telegram token. Close the other copy (or revoke the "
-                "token in @BotFather)."
-            )
-        return
-
-    print("⚠️ Bot error:", error)
-
-
-def main():
-
-    print()
-    print("=" * 60)
-    print("🤖 NULL AI BOT")
-    print("=" * 60)
-    print("Version: per-chat stop + per-chat memory")
-    print("Starting...")
-    print("=" * 60)
-    print()
-
-    app = (
-        Application
-        .builder()
-        .token(TELEGRAM_TOKEN)
-        .build()
-    )
-
-    app.add_error_handler(on_error)
-    app.add_handler(MessageHandler(filters.ALL, tracker), group=-1)
-
-    app.add_handler(CommandHandler("startnull", start_null))
-    app.add_handler(CommandHandler("endnull", end_null))
-
-    for number, text in enumerate(
-        [VIP1_MESSAGE, VIP2_MESSAGE, VIP3_MESSAGE,
-         VIP4_MESSAGE, VIP5_MESSAGE],
-        start=1
-    ):
-        app.add_handler(
-            CommandHandler(f"vip{number}", make_vip(text))
-        )
-
-    app.add_handler(CommandHandler("image", image))
-    app.add_handler(CommandHandler("edit", edit_cmd))
-
-    app.add_handler(
-        MessageHandler(
-            filters.PHOTO | filters.Document.IMAGE,
-            photo_handler
-        )
-    )
-
-    app.add_handler(
-        MessageHandler(
-            filters.TEXT & ~filters.COMMAND,
-            chat
-        )
-    )
-
-    def run_bot():
-        asyncio.set_event_loop(asyncio.new_event_loop())
-        app.run_polling(stop_signals=None)
-
-    threading.Thread(target=run_bot, daemon=True).start()
-
-    print("✅ Bot is running...")
-    print("Use /startnull to activate.")
-    print()
-
-    # admin console runs in the main thread so keyboard input works
-    admin_console()
-
-    # console unavailable: keep the bot alive anyway
+            test=None
+        if isinstance(test,dict) and test.get('code')==1:
+            return (l,ctx.uid)
+        ctx.token,ctx.uid=old
     try:
-        while True:
-            time.sleep(3600)
-    except KeyboardInterrupt:
-        pass
+        nt,nu,err=login(l,p,None)
+    except Exception:
+        return None
+    if nt:
+        ctx.token=nt;ctx.uid=str(nu)
+        save_session(l,p,ctx.device,nt,ctx.uid,BMG_SIGN)
+        return (l,ctx.uid)
+    return None
 
+@bot.message_handler(commands=['start'])
+def cmd_start(msg):
+    chat_id = msg.chat.id
+    print(f"[START] chat={chat_id}")
+    try:
+        bot.send_message(chat_id, "🤖 Bot is active now")
+    except Exception as e:
+        print(f"[START] first send failed: {e}"); return
+    def follow_up():
+        try:
+            _try_restore_session()
+        except Exception:
+            print("[START] restore crashed:")
+            traceback.print_exc()
+        try:
+            bot.send_message(chat_id, _commands_text())
+        except Exception as e:
+            print(f"[START] follow-up failed: {e}")
+    threading.Thread(target=follow_up, daemon=True).start()
 
+@bot.message_handler(commands=['help'])
+def cmd_help(msg):
+    try: bot.send_message(msg.chat.id, _commands_text())
+    except Exception as e: print(f"[HELP] {e}")
+
+@bot.message_handler(commands=['status'])
+def cmd_status(msg):
+    if ctx.token and ctx.uid:
+        txt = (
+            f"👤 Account : {saved_login or '?'}\n"
+            f"🔑 Password: {saved_pass or '(unknown)'}\n"
+            f"🆔 UID     : {ctx.uid}\n"
+            f"📱 Device  : {ctx.device}\n"
+            f"🔑 Token   : {ctx.token[:20]}..."
+        )
+    else:
+        txt = "❌ Not logged in. Use /login."
+    bot.send_message(msg.chat.id, txt)
+
+@bot.message_handler(commands=['logout'])
+def cmd_logout(msg):
+    global saved_login, saved_pass, saved_device
+    for path in (SESSION_FILE, str(pathlib.Path(os.path.expanduser('~'))/SESSION_FILE)):
+        try: os.remove(path)
+        except OSError: pass
+    ctx.token=None; ctx.uid=None
+    saved_login=saved_pass=saved_device=None
+    LOGIN_STATE.pop(msg.chat.id, None)
+    bot.send_message(msg.chat.id, "✅ Session cleared.")
+
+@bot.message_handler(commands=['login'])
+def cmd_login(msg):
+    LOGIN_STATE[msg.chat.id]={'step':'login'}
+    bot.send_message(msg.chat.id, "🔐 Send your ID/username (or /cancel):")
+
+@bot.message_handler(commands=['cancel'])
+def cmd_cancel(msg):
+    if LOGIN_STATE.pop(msg.chat.id, None):
+        bot.send_message(msg.chat.id, "❌ Login cancelled.")
+    else:
+        bot.send_message(msg.chat.id, "Nothing to cancel.")
+
+@bot.message_handler(func=lambda m: m.chat.id in LOGIN_STATE, content_types=['text'])
+def _login_step(msg):
+    chat_id=msg.chat.id
+    state=LOGIN_STATE[chat_id]
+    text=(msg.text or '').strip()
+    if not text: return
+    if state['step']=='login':
+        state['login']=text; state['step']='password'
+        bot.send_message(chat_id, "🔑 Send your password (or token starting with eyJ):")
+    elif state['step']=='password':
+        state['password']=text
+        if text.startswith('eyJ'):
+            if not state['login'].isdigit():
+                bot.send_message(chat_id, "❌ Token login needs numeric user ID. /login to retry.")
+                LOGIN_STATE.pop(chat_id, None); return
+            state['step']='device'
+            bot.send_message(chat_id, "📱 Send your device ID:")
+        else:
+            _do_login(chat_id, state['login'], text, None)
+    elif state['step']=='device':
+        _do_login(chat_id, state['login'], state['password'], text)
+
+def _do_login(chat_id, login_id, password, device):
+    global saved_login, saved_pass, saved_device, DEVICE_ID
+    LOGIN_STATE.pop(chat_id, None)
+    bot.send_message(chat_id, "🔄 Logging in...")
+    try:
+        t,uid,err=login(login_id,password,device)
+    except Exception as e:
+        bot.send_message(chat_id, f"❌ Login crashed: {e}")
+        traceback.print_exc(); return
+    if t is None:
+        bot.send_message(chat_id, f"❌ Login failed: {err}"); return
+    ctx.token=t; ctx.uid=str(uid)
+    saved_login,saved_pass,saved_device=login_id,password,ctx.device
+    DEVICE_ID=ctx.device
+    save_session(login_id,password,ctx.device,t,ctx.uid,BMG_SIGN)
+    try: fetch_engine_versions()
+    except Exception: pass
+    bot.send_message(chat_id,
+        f"✅ Logged in\n"
+        f"👤 Account : {login_id}\n"
+        f"🔑 Password: {password}\n"
+        f"🆔 UID     : {uid}"
+    )
+
+@bot.message_handler(commands=['w'])
+def cmd_w(msg):
+    chat_id=msg.chat.id
+    parts=msg.text.split()
+    if len(parts)<3 or parts[1].lower()!='spy':
+        bot.send_message(chat_id, "Usage: /w spy <id> [old]"); return
+    try: tid=int(parts[2])
+    except ValueError:
+        bot.send_message(chat_id, "❌ ID must be a number"); return
+    old = len(parts)>3 and parts[3].lower()=='old'
+    if not (ctx.token and ctx.uid):
+        bot.send_message(chat_id, "⚠️ Not logged in. /login first, then retry.")
+        return
+    threading.Thread(target=_run_spy, args=(chat_id,tid,old), daemon=True).start()
+
+def _run_spy(chat_id,tid,old):
+    try:
+        bot.send_message(chat_id, f"🔍 Checking player {tid}...")
+        res = h_spy_old(tid) if old else h_spy(tid)
+    except Exception as e:
+        tb = traceback.format_exc()
+        print(f"[SPY] player {tid} crashed:\n{tb}")
+        last = tb.strip().splitlines()[-2] if len(tb.strip().splitlines())>1 else ''
+        bot.send_message(chat_id, f"❌ Error: {e}\n{last}")
+        return
+    if not isinstance(res, tuple) or len(res)!=2:
+        bot.send_message(chat_id, f"📊 Player {tid}: unexpected response"); return
+    data,err=res
+    if data==401:
+        bot.send_message(chat_id, "🔐 Session expired. /login then retry."); return
+    if data==403:
+        bot.send_message(chat_id, "⛔ Access denied (403)."); return
+    if data is None:
+        bot.send_message(chat_id, f"📊 Player {tid}: {err or 'offline / no info'}"); return
+    if not isinstance(data, dict):
+        bot.send_message(chat_id, f"📊 Player {tid}: {data}"); return
+    out=f"📊 Player {tid}\n🎮 Game: {data.get('game','?')}"
+    if data.get('server'): out += f"\n🌐 Server: {data['server']}"
+    bot.send_message(chat_id, out)
+
+# ==================================================================
 if __name__ == "__main__":
-    main()
+    print("[WZRD] Starting...")
+    try:
+        bot.remove_webhook()
+        print("[WZRD] Webhook removed.")
+    except Exception as e:
+        print(f"[WZRD] remove_webhook warning: {e}")
+    try:
+        me=bot.get_me()
+        print(f"[WZRD] Bot: @{me.username}  (id={me.id})")
+    except Exception as e:
+        print(f"[WZRD] FATAL token/network: {e}")
+        sys.exit(1)
+    try:
+        fetch_engine_versions()
+        print(f"[WZRD] Engine versions: {ENGINE_VERSIONS}")
+    except Exception as e:
+        print(f"[WZRD] engine fetch error: {e}")
+    print("[WZRD] Polling... send /start in Telegram.")
+    bot.infinity_polling(timeout=20, long_polling_timeout=20, skip_pending=True)
