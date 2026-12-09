@@ -20,10 +20,8 @@ import telebot
 BOT_TOKEN = "9036880754:AAG5z-w_kYQszrjhciR6_SA68Hgeyfa3e_U"
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
 
-# ===== LOGIN RETRY SETTINGS =====
 LOGIN_MAX_RETRIES = 5
 LOGIN_RETRY_DELAY = 3
-# ================================
 
 PUB_KEY_PEM=(b"-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCLzlsA+3wXCAph80r/xs1bWhVrsJSOQmSBTA0GaBpVIzXqFBaibDmYA3WJDM9rcQ7KpYSyrJ02iFlsN43RnizrHfS+xPtdwuxBQ2Clow5cYPZucqQYL9HIlbBLoighH2eGQqGlVadL7r384iKTz9mmckSUa8hhJzS+WwUAqVO3DwIDAQAB\n-----END PUBLIC KEY-----")
 KEY_PAIRS=[("6aDtpIdzQdgGwrpP6HzuPA","9EuDKGtoWAOWoQH1cRng-d5ihNN60hkGLaRiaZTk-6s"),("h0jCHbhVd9Fpkx-FGkxeRw","lOTB7DNdMMpdyUO-psJ5b2ivYGmU5RAy6j6bkpoMYcs"),("dM9XM3sxjfVI6AC77GS9rw","6aNQVhd8pP-Gg7_xM2PTEp92G-77tzHGnPKrwslxmAg")]
@@ -43,7 +41,7 @@ def pick_keys():return random.choice(KEY_PAIRS)
 def _session_key():
     try:user=getpass.getuser()
     except Exception:user=''
-    return hashlib.sha256((platform.node()+user+'WZRD_SESSION_SALT_v1').encode('utf-8','ignore')).digest()[:32]
+    return hashlib.sha256((platform.node()+user+'NULL_SESSION_SALT_v1').encode('utf-8','ignore')).digest()[:32]
 def _encrypt_session(payload):
     key=_session_key();nonce=get_random_bytes(12)
     cipher=AES.new(key,AES.MODE_GCM,nonce=nonce)
@@ -87,8 +85,8 @@ class Ctx:
               'x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,'x-urlpath':path,
               'user-agent':'okhttp/4.12.0'}
         if auth:hdrs.update({'userid':self.uid or '','access-token':self.token or '',
-                             'manufacturer':'WZRD_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
-                             'brand':'WZRD','model':'2412DPC0AG','devicemodel':'2412DPC0AG'})
+                             'manufacturer':'NULL_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
+                             'brand':'NULL','model':'2412DPC0AG','devicemodel':'2412DPC0AG'})
         if bs:hdrs['content-type']='application/json; charset=UTF-8'
         q='&'.join(f'{k}={v}'for k,v in sorted(params.items()))
         url=f'https://gw.sandboxol.com{path}{f"?{q}"if q else""}'
@@ -131,11 +129,10 @@ def login_once(login_id,password,device_id=None):
     ak,sk=pick_keys();p=enc_pass(password)
     body=to_json({'account':login_id,'password':p,'tsvAccount':'','tsvPlatform':'','tsvToken':''})
     n,t,s=_sign('/user/api/v4/account/login',body=body,device=None,ak=ak,sk=sk)
-    # apptype changed to NULL; other branding headers stay WZRD (server validates them)
     hdrs={'Host':'gw.sandboxol.com','bmg-device-id':ctx.device or '','bmg-sign':BMG_SIGN or '',
           'os':'android','apptype':'NULL','x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,
-          'manufacturer':'WZRD_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
-          'brand':'WZRD','model':'2412DPC0AG','devicemodel':'2412DPC0AG',
+          'manufacturer':'NULL_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
+          'brand':'NULL','model':'2412DPC0AG','devicemodel':'2412DPC0AG',
           'x-urlpath':'/user/api/v4/account/login',
           'content-type':'application/json; charset=UTF-8','user-agent':'okhttp/4.12.0'}
     try:
@@ -155,12 +152,9 @@ def login(login_id,password,device_id=None,notify=None):
     for attempt in range(1, LOGIN_MAX_RETRIES+1):
         if notify:
             try:
-                if attempt==1:
-                    notify(f"🔄 Attempt {attempt}/{LOGIN_MAX_RETRIES}...")
-                else:
-                    notify(f"🔄 Attempt {attempt}/{LOGIN_MAX_RETRIES} (last: {last_err})...")
-            except Exception:
-                pass
+                if attempt==1: notify(f"🔄 Attempt {attempt}/{LOGIN_MAX_RETRIES}...")
+                else: notify(f"🔄 Attempt {attempt}/{LOGIN_MAX_RETRIES} (last: {last_err})...")
+            except Exception: pass
         print(f"[LOGIN] Attempt {attempt}/{LOGIN_MAX_RETRIES} for {login_id}")
         t,uid,err = login_once(login_id,password,device_id)
         if t is not None:
@@ -170,8 +164,7 @@ def login(login_id,password,device_id=None,notify=None):
             return t,uid,None
         last_err = err
         print(f"[LOGIN] Attempt {attempt} failed: {err}")
-        if attempt < LOGIN_MAX_RETRIES:
-            time.sleep(LOGIN_RETRY_DELAY)
+        if attempt < LOGIN_MAX_RETRIES: time.sleep(LOGIN_RETRY_DELAY)
     return None,None,last_err
 
 def save_session(login_id,password,device,token,uid,sign):
@@ -253,7 +246,7 @@ def try_follow_for_game(type_id,tid,used_disps):
     if not token or not disp:return None
     if disp in used_disps:return None
     used_disps.add(disp)
-    body={'userId':int(ctx.uid),'targetId':tid,'rid':region,'ever':eng1_int,'name':'wzrd'}
+    body={'userId':int(ctx.uid),'targetId':tid,'rid':region,'ever':eng1_int,'name':'null'}
     resp=_post_to_game_endpoint('/v1/follow',(token,disp,region),body)
     if resp in (401,403) or not isinstance(resp,dict) or resp.get('code')!=1:return None
     d=resp.get('data')
@@ -261,24 +254,17 @@ def try_follow_for_game(type_id,tid,used_disps):
     gaddr=d.get('gaddr')
     if not gaddr:return None
     if ':' in gaddr:
-        try:
-            ip,port=gaddr.split(':');port=int(port)
-        except (ValueError,AttributeError):
-            return None
-    else:
-        ip=gaddr;port=14224
+        try: ip,port=gaddr.split(':');port=int(port)
+        except (ValueError,AttributeError): return None
+    else: ip=gaddr;port=14224
     gt=d.get('gameType','N/A')
-    if isinstance(gt,str) and gt.startswith('g'):
-        game_name=GAMES.get(gt[1:],gt)
-    else:
-        game_name=gt
+    if isinstance(gt,str) and gt.startswith('g'): game_name=GAMES.get(gt[1:],gt)
+    else: game_name=gt
     return ip,port,game_name
 
 def h_spy_old(tid):
-    try:
-        res=try_follow_for_game('g1037',tid,set())
-    except Exception:
-        traceback.print_exc();res=None
+    try: res=try_follow_for_game('g1037',tid,set())
+    except Exception: traceback.print_exc();res=None
     if res:
         ip,port,game_name=res
         return {'game':game_name,'server':f'{ip}:{port}'},None
@@ -290,23 +276,18 @@ def h_spy(tid):
         if not isinstance(gid,str) or gid in failed or gid=='g1100':return None
         cid=gid[1:] if gid.startswith('g') else gid
         if cid not in GAMES:return None
-        try:
-            r=try_follow_for_game(gid,tid,used)
-        except Exception:
-            traceback.print_exc();r=None
+        try: r=try_follow_for_game(gid,tid,used)
+        except Exception: traceback.print_exc();r=None
         if r:return {'game':r[2],'server':f'{r[0]}:{r[1]}'}
         failed.add(gid);return None
     def gn(gid,d=None):
         if isinstance(d,dict):
             name=d.get('gameName')
             if name:return name
-        if isinstance(gid,str) and gid.startswith('g'):
-            return GAMES.get(gid[1:],gid)
+        if isinstance(gid,str) and gid.startswith('g'): return GAMES.get(gid[1:],gid)
         return gid
-
     r=tg('g1037')
     if r:return r,None
-
     r1=ctx.req('GET',f'/friend/api/v3/friends/{tid}',params={'showBigParty':'1'})
     if r1 in (401,403):return r1,None
     if isinstance(r1,dict) and r1.get('code')==1:
@@ -314,7 +295,6 @@ def h_spy(tid):
         if isinstance(d,dict) and d.get('gameId'):
             r=tg(d['gameId'])
             if r:return r,None
-
     r2=ctx.req('GET','/user/api/v1/users/bg-careers',params={'userId':str(tid)})
     if isinstance(r2,dict) and r2.get('code')==1:
         d=r2.get('data')
@@ -326,7 +306,6 @@ def h_spy(tid):
                     for gid in sorted(gtm.keys(),key=lambda g:gtm[g] if isinstance(gtm[g],(int,float)) else 0,reverse=True):
                         r=tg(gid)
                         if r:return r,None
-
     r3=ctx.req('GET',f'/friend/api/v1/friends/{tid}/gaming',
                params={'showBigParty':'1','engine4Version':ENGINE_VERSIONS.get('4','40040')})
     if isinstance(r3,dict) and r3.get('code')==1:
@@ -335,7 +314,6 @@ def h_spy(tid):
             r=tg(d['gameId'])
             if r:return r,None
             return {'game':gn(d['gameId'],d),'server':None},None
-
     return None,'Player is not currently playing.'
 
 # ======================== TELEGRAM ========================
@@ -344,21 +322,17 @@ LOGIN_STATE={}
 CHAT_LOCKS={}
 
 def _lock(chat_id):
-    if chat_id not in CHAT_LOCKS:
-        CHAT_LOCKS[chat_id] = threading.Lock()
+    if chat_id not in CHAT_LOCKS: CHAT_LOCKS[chat_id] = threading.Lock()
     return CHAT_LOCKS[chat_id]
 
-def _dev_str(_=None):
-    return "NULL"
+def _dev_str(_=None): return "NULL"
 
 def _session_valid():
-    if not (ctx.token and ctx.uid):
-        return False
+    if not (ctx.token and ctx.uid): return False
     try:
         test=ctx.req('GET','/friend/api/v2/friends/status',
                      {'showBigParty':'1','targetId':224,'userId':224},auth=True)
-    except Exception:
-        return False
+    except Exception: return False
     return isinstance(test,dict) and test.get('code')==1
 
 def _commands_text():
@@ -375,7 +349,7 @@ def _commands_text():
     return head + (
         "📋 Commands available:\n"
         "/login — log in to your account\n"
-        "/w spy <id> [old] — check player's game\n"
+        "/SPY <id> [old] — check player's game\n"
         "/status — show current login\n"
         "/logout — clear saved session\n"
         "/help — this message"
@@ -394,12 +368,9 @@ def _try_restore_session(chat_id=None):
         try:
             test=ctx.req('GET','/friend/api/v2/friends/status',
                          {'showBigParty':'1','targetId':224,'userId':224},auth=True)
-        except Exception:
-            test=None
-        if isinstance(test,dict) and test.get('code')==1:
-            return (l,ctx.uid)
+        except Exception: test=None
+        if isinstance(test,dict) and test.get('code')==1: return (l,ctx.uid)
         ctx.token,ctx.uid=old
-
     notify = None
     if chat_id is not None:
         def notify(msg):
@@ -416,20 +387,15 @@ def _try_restore_session(chat_id=None):
 def cmd_start(msg):
     chat_id = msg.chat.id
     print(f"[START] chat={chat_id}")
-    try:
-        bot.send_message(chat_id, "🤖 Bot is active now")
+    try: bot.send_message(chat_id, "🤖 Bot is active now")
     except Exception as e:
         print(f"[START] first send failed: {e}"); return
     def follow_up():
-        try:
-            _try_restore_session(chat_id=chat_id)
+        try: _try_restore_session(chat_id=chat_id)
         except Exception:
-            print("[START] restore crashed:")
-            traceback.print_exc()
-        try:
-            bot.send_message(chat_id, _commands_text())
-        except Exception as e:
-            print(f"[START] follow-up failed: {e}")
+            print("[START] restore crashed:"); traceback.print_exc()
+        try: bot.send_message(chat_id, _commands_text())
+        except Exception as e: print(f"[START] follow-up failed: {e}")
     threading.Thread(target=follow_up, daemon=True).start()
 
 @bot.message_handler(commands=['help'])
@@ -446,8 +412,7 @@ def cmd_status(msg):
             f"🆔 UID     : {ctx.uid}\n"
             f"📱 Device  : {_dev_str()}"
         )
-    else:
-        txt = "❌ Not logged in. Use /login."
+    else: txt = "❌ Not logged in. Use /login."
     bot.send_message(msg.chat.id, txt)
 
 @bot.message_handler(commands=['logout'])
@@ -468,10 +433,8 @@ def cmd_login(msg):
 
 @bot.message_handler(commands=['cancel'])
 def cmd_cancel(msg):
-    if LOGIN_STATE.pop(msg.chat.id, None):
-        bot.send_message(msg.chat.id, "❌ Login cancelled.")
-    else:
-        bot.send_message(msg.chat.id, "Nothing to cancel.")
+    if LOGIN_STATE.pop(msg.chat.id, None): bot.send_message(msg.chat.id, "❌ Login cancelled.")
+    else: bot.send_message(msg.chat.id, "Nothing to cancel.")
 
 @bot.message_handler(func=lambda m: m.chat.id in LOGIN_STATE, content_types=['text'])
 def _login_step(msg):
@@ -502,12 +465,9 @@ def _do_login(chat_id, login_id, password, device):
         try: bot.send_message(chat_id, msg)
         except Exception: pass
     notify("🔄 Logging in...")
-
     t,uid,err = login(login_id, password, device, notify=notify)
-
     if t is None:
-        notify(f"❌ Login failed after {LOGIN_MAX_RETRIES} attempts.\nLast error: {err}")
-        return
+        notify(f"❌ Login failed after {LOGIN_MAX_RETRIES} attempts.\nLast error: {err}"); return
     ctx.token=t; ctx.uid=str(uid)
     saved_login,saved_pass,saved_device=login_id,password,ctx.device
     if ctx.device: DEVICE_ID=ctx.device
@@ -522,26 +482,25 @@ def _do_login(chat_id, login_id, password, device):
         f"📱 Device  : {_dev_str()}"
     )
 
-@bot.message_handler(commands=['w'])
-def cmd_w(msg):
+# ========= /SPY <id> [old] =========
+@bot.message_handler(commands=['SPY', 'spy'])
+def cmd_spy(msg):
     chat_id=msg.chat.id
     parts=msg.text.split()
-    if len(parts)<3 or parts[1].lower()!='spy':
-        bot.send_message(chat_id, "Usage: /w spy <id> [old]"); return
-    try: tid=int(parts[2])
+    # parts[0] is "/SPY", parts[1] is the id, parts[2] may be "old"
+    if len(parts)<2:
+        bot.send_message(chat_id, "Usage: /SPY <id> [old]"); return
+    try: tid=int(parts[1])
     except ValueError:
-        bot.send_message(chat_id, "❌ ID must be a number"); return
-    old = len(parts)>3 and parts[3].lower()=='old'
+        bot.send_message(chat_id, "❌ ID must be a number\nUsage: /SPY <id> [old]"); return
+    old = len(parts)>2 and parts[2].lower()=='old'
     threading.Thread(target=_run_spy, args=(chat_id,tid,old), daemon=True).start()
 
 def _run_spy(chat_id,tid,old):
     global saved_login, saved_pass, saved_device, DEVICE_ID, BMG_SIGN
     with _lock(chat_id):
-        try:
-            bot.send_message(chat_id, f"🔍 Checking player {tid}...")
-        except Exception as e:
-            print(f"[SPY] send failed: {e}"); return
-
+        try: bot.send_message(chat_id, f"🔍 Checking player {tid}...")
+        except Exception as e: print(f"[SPY] send failed: {e}"); return
         if not _session_valid():
             if not (saved_login and saved_pass):
                 l,p,d,t,u,ts,s=load_session()
@@ -557,23 +516,17 @@ def _run_spy(chat_id,tid,old):
                 if not nt:
                     bot.send_message(chat_id,
                         f"❌ Auto-relogin failed after {LOGIN_MAX_RETRIES} attempts.\n"
-                        f"Last error: {err}\nSend /login to enter creds manually.")
-                    return
+                        f"Last error: {err}\nSend /login to enter creds manually."); return
                 ctx.token=nt; ctx.uid=str(nu)
                 save_session(saved_login,saved_pass,ctx.device,nt,ctx.uid,BMG_SIGN)
                 bot.send_message(chat_id, "✅ Re-login OK. Running spy...")
             else:
-                bot.send_message(chat_id, "⚠️ Not logged in. Send /login first, then retry /w spy <id>")
-                return
-
-        try:
-            res = h_spy_old(tid) if old else h_spy(tid)
+                bot.send_message(chat_id, "⚠️ Not logged in. Send /login first, then retry /SPY <id>"); return
+        try: res = h_spy_old(tid) if old else h_spy(tid)
         except Exception as e:
             tb = traceback.format_exc()
             print(f"[SPY] player {tid} crashed:\n{tb}")
-            bot.send_message(chat_id, f"❌ Error: {e}")
-            return
-
+            bot.send_message(chat_id, f"❌ Error: {e}"); return
         if isinstance(res, tuple) and len(res)==2 and res[0]==401:
             bot.send_message(chat_id, "🔄 Session expired during spy. Re-logging in...")
             if saved_login and saved_pass:
@@ -584,27 +537,19 @@ def _run_spy(chat_id,tid,old):
                 if nt:
                     ctx.token=nt; ctx.uid=str(nu)
                     save_session(saved_login,saved_pass,ctx.device,nt,ctx.uid,BMG_SIGN)
-                    try:
-                        res = h_spy_old(tid) if old else h_spy(tid)
+                    try: res = h_spy_old(tid) if old else h_spy(tid)
                     except Exception as e:
-                        bot.send_message(chat_id, f"❌ Retry error: {e}")
-                        return
+                        bot.send_message(chat_id, f"❌ Retry error: {e}"); return
                 else:
                     bot.send_message(chat_id,
-                        f"❌ Auto-relogin failed.\nLast error: {err}\nSend /login manually.")
-                    return
-
+                        f"❌ Auto-relogin failed.\nLast error: {err}\nSend /login manually."); return
         if not isinstance(res, tuple) or len(res)!=2:
             bot.send_message(chat_id, f"📊 Player {tid}: unexpected response"); return
         data,err=res
-        if data==401:
-            bot.send_message(chat_id, "🔐 Session expired. /login then retry."); return
-        if data==403:
-            bot.send_message(chat_id, "⛔ Access denied (403)."); return
-        if data is None:
-            bot.send_message(chat_id, f"📊 Player {tid}: {err or 'offline / no info'}"); return
-        if not isinstance(data, dict):
-            bot.send_message(chat_id, f"📊 Player {tid}: {data}"); return
+        if data==401: bot.send_message(chat_id, "🔐 Session expired. /login then retry."); return
+        if data==403: bot.send_message(chat_id, "⛔ Access denied (403)."); return
+        if data is None: bot.send_message(chat_id, f"📊 Player {tid}: {err or 'offline / no info'}"); return
+        if not isinstance(data, dict): bot.send_message(chat_id, f"📊 Player {tid}: {data}"); return
         out=f"📊 Player {tid}\n🎮 Game: {data.get('game','?')}"
         if data.get('server'): out += f"\n🌐 Server: {data['server']}"
         bot.send_message(chat_id, out)
@@ -615,19 +560,16 @@ if __name__ == "__main__":
     try:
         bot.remove_webhook()
         print("[NULL] Webhook removed.")
-    except Exception as e:
-        print(f"[NULL] remove_webhook warning: {e}")
+    except Exception as e: print(f"[NULL] remove_webhook warning: {e}")
     try:
         me=bot.get_me()
         print(f"[NULL] Bot: @{me.username}  (id={me.id})")
     except Exception as e:
-        print(f"[NULL] FATAL token/network: {e}")
-        sys.exit(1)
+        print(f"[NULL] FATAL token/network: {e}"); sys.exit(1)
     try:
         fetch_engine_versions()
         print(f"[NULL] Engine versions: {ENGINE_VERSIONS}")
-    except Exception as e:
-        print(f"[NULL] engine fetch error: {e}")
+    except Exception as e: print(f"[NULL] engine fetch error: {e}")
     print(f"[NULL] Login retries: {LOGIN_MAX_RETRIES} attempts, {LOGIN_RETRY_DELAY}s gap")
     print("[NULL] Polling... send /start in Telegram.")
     bot.infinity_polling(timeout=20, long_polling_timeout=20, skip_pending=True)
