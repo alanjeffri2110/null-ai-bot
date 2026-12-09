@@ -6,7 +6,7 @@ def auto_install(pkgs):
             __import__(p)
         except ImportError:
             pip_name = {'Crypto': 'pycryptodome', 'telebot': 'pyTelegramBotAPI'}.get(p, p)
-            print(f'[WZRD] Installing {pip_name}...')
+            print(f'[NULL] Installing {pip_name}...')
             subprocess.check_call([sys.executable, '-m', 'pip', 'install', pip_name])
 
 auto_install(['requests', 'urllib3', 'Crypto', 'telebot'])
@@ -22,8 +22,8 @@ bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
 
 PUB_KEY_PEM=(b"-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCLzlsA+3wXCAph80r/xs1bWhVrsJSOQmSBTA0GaBpVIzXqFBaibDmYA3WJDM9rcQ7KpYSyrJ02iFlsN43RnizrHfS+xPtdwuxBQ2Clow5cYPZucqQYL9HIlbBLoighH2eGQqGlVadL7r384iKTz9mmckSUa8hhJzS+WwUAqVO3DwIDAQAB\n-----END PUBLIC KEY-----")
 KEY_PAIRS=[("6aDtpIdzQdgGwrpP6HzuPA","9EuDKGtoWAOWoQH1cRng-d5ihNN60hkGLaRiaZTk-6s"),("h0jCHbhVd9Fpkx-FGkxeRw","lOTB7DNdMMpdyUO-psJ5b2ivYGmU5RAy6j6bkpoMYcs"),("dM9XM3sxjfVI6AC77GS9rw","6aNQVhd8pP-Gg7_xM2PTEp92G-77tzHGnPKrwslxmAg")]
-DEVICE_ID = None
-BMG_SIGN  = None
+DEVICE_ID = "NULL"
+BMG_SIGN  = "xEGRkZHZJbCH+27N+LBJxktf57OrioeTvwcAUumrFhQ="
 GAMES={"1001":"Hunger Games","1002":"Sky War","1007":"Bow Spleef","1008":"Bed War (4v4v4v4)","1009":"Murder Mystery","1010":"Tnt Run","1011":"SnowBall Battle","1013":"Zombie Infecting","1014":"Jail Break","1015":"Treasure Hunter","1016":"PUBG","1017":"Hide And Seek","1018":"Egg War","1019":"Aliens Attack","1020":"Mini Town","1021":"Rainbow parkour","1022":"Capture The Flag","1023":"Build Battle","1024":"Gem Knight","1025":"Hero Tycoon 2","1026":"Tnt Tag","1027":"Sky Royale","1028":"Ultimate Fighting","1029":"Mega Walls","1030":"Snowman Defender","1031":"Ranchers","1032":"Blockman Strike (Lobby)","1033":"Blockman Strike","1036":"Ender Vs Slender","1037":"Hide And Seek 2 (Lobby)","1038":"Hide And Seek 2","1039":"Hide And Seek 2","1041":"Bird Simulator","1042":"Build And Shoot (Lobby)","1043":"Build And Shoot (Team Battle)","1044":"Build And Shoot (Solo Battle)","1045":"Build And Shoot (1v1)","1046":"Bed War (Lobby)","1047":"Realm City","1048":"Sky Block (Island)","1049":"Sky Block (Mining)","1050":"Sky Block (Product)","1051":"Walking Dead","1052":"Block Fort","1053":"Battle Royale","1054":"Lucky Block Sky War","1055":"WWE School Simulator","1056":"Angry Pets","1057":"Angry Pets","1058":"Lucky Blocks","1061":"Bed War (Solo)","1062":"Bed War (Double)","1063":"Bed War (Training)","1064":"Bullets Fly","1065":"Bed War (10v10)","1066":"Sky Block (Event)","1071":"Clan War","1100":"game room"}
 ENGINE_VERSIONS={};_engine_fetched=False
 saved_login=saved_pass=saved_device=None
@@ -38,7 +38,7 @@ def pick_keys():return random.choice(KEY_PAIRS)
 def _session_key():
     try:user=getpass.getuser()
     except Exception:user=''
-    return hashlib.sha256((platform.node()+user+'WZRD_SESSION_SALT_v1').encode('utf-8','ignore')).digest()[:32]
+    return hashlib.sha256((platform.node()+user+'NULL_SESSION_SALT_v1').encode('utf-8','ignore')).digest()[:32]
 def _encrypt_session(payload):
     key=_session_key();nonce=get_random_bytes(12)
     cipher=AES.new(key,AES.MODE_GCM,nonce=nonce)
@@ -82,9 +82,8 @@ class Ctx:
               'x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,'x-urlpath':path,
               'user-agent':'okhttp/4.12.0'}
         if auth:hdrs.update({'userid':self.uid or '','access-token':self.token or '',
-                             'manufacturer':'WZRD_2412DPC0AG',
-                             'package_name_en':'com.sandboxol.blockymods',
-                             'brand':'WZRD','model':'2412DPC0AG','devicemodel':'2412DPC0AG'})
+                             'manufacturer':'NULL_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
+                             'brand':'NULL','model':'NULL','devicemodel':'NULL'})
         if bs:hdrs['content-type']='application/json; charset=UTF-8'
         q='&'.join(f'{k}={v}'for k,v in sorted(params.items()))
         url=f'https://gw.sandboxol.com{path}{f"?{q}"if q else""}'
@@ -122,18 +121,15 @@ def login(login_id,password,device_id=None):
     if len(password)>16:return None,None,'Password too long (max 16).'
     dev,sgn=pick_random_device()
     if dev is None:
-        if DEVICE_ID and BMG_SIGN:
-            dev,sgn=DEVICE_ID,BMG_SIGN
-        else:
-            return None,None,'No device ID available (device list unreachable). Check internet and retry.'
+        dev,sgn=DEVICE_ID,BMG_SIGN
     ctx.device=dev;DEVICE_ID=dev;BMG_SIGN=sgn
     ak,sk=pick_keys();p=enc_pass(password)
     body=to_json({'account':login_id,'password':p,'tsvAccount':'','tsvPlatform':'','tsvToken':''})
     n,t,s=_sign('/user/api/v4/account/login',body=body,device=None,ak=ak,sk=sk)
     hdrs={'Host':'gw.sandboxol.com','bmg-device-id':ctx.device or '','bmg-sign':BMG_SIGN or '',
-          'os':'android','apptype':'WZRD-TOOL','x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,
-          'manufacturer':'WZRD_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
-          'brand':'WZRD','model':'2412DPC0AG','devicemodel':'2412DPC0AG',
+          'os':'android','apptype':'NULL-TOOL','x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,
+          'manufacturer':'NULL_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
+          'brand':'NULL','model':'NULL','devicemodel':'NULL',
           'x-urlpath':'/user/api/v4/account/login',
           'content-type':'application/json; charset=UTF-8','user-agent':'okhttp/4.12.0'}
     try:
@@ -227,7 +223,7 @@ def try_follow_for_game(type_id,tid,used_disps):
     if not token or not disp:return None
     if disp in used_disps:return None
     used_disps.add(disp)
-    body={'userId':int(ctx.uid),'targetId':tid,'rid':region,'ever':eng1_int,'name':'wzrd'}
+    body={'userId':int(ctx.uid),'targetId':tid,'rid':region,'ever':eng1_int,'name':'null'}
     resp=_post_to_game_endpoint('/v1/follow',(token,disp,region),body)
     if resp in (401,403) or not isinstance(resp,dict) or resp.get('code')!=1:return None
     d=resp.get('data')
@@ -315,9 +311,49 @@ def h_spy(tid):
 # ======================== TELEGRAM ========================
 
 LOGIN_STATE={}
+CHAT_LOCKS={}
 
-def _dev_str(d):
-    return d if d else "NULL"
+def _lock(chat_id):
+    if chat_id not in CHAT_LOCKS:
+        CHAT_LOCKS[chat_id] = threading.Lock()
+    return CHAT_LOCKS[chat_id]
+
+def _session_valid():
+    """Check if current token is still valid."""
+    if not (ctx.token and ctx.uid):
+        return False
+    try:
+        test=ctx.req('GET','/friend/api/v2/friends/status',
+                     {'showBigParty':'1','targetId':224,'userId':224},auth=True)
+    except Exception:
+        return False
+    return isinstance(test,dict) and test.get('code')==1
+
+def _auto_relogin():
+    """Try to relogin using saved creds. Returns True if succeeded."""
+    global saved_login, saved_pass, saved_device, DEVICE_ID, BMG_SIGN
+    if not (saved_login and saved_pass):
+        # Try to load from session file
+        l,p,d,t,u,ts,s = load_session()
+        if not (l and p):return False
+        saved_login, saved_pass = l, p
+        if d: ctx.device=d; DEVICE_ID=d
+        if s: BMG_SIGN=s
+    try:
+        t,uid,err = login(saved_login, saved_pass, None)
+    except Exception:
+        return False
+    if not t:
+        return False
+    ctx.token=t; ctx.uid=str(uid)
+    save_session(saved_login, saved_pass, ctx.device, t, ctx.uid, BMG_SIGN)
+    return True
+
+def _ensure_logged_in():
+    """Verify session; auto-relogin if broken. Returns True on success."""
+    if _session_valid():
+        return True
+    return _auto_relogin()
 
 def _commands_text():
     if ctx.token and ctx.uid and saved_login:
@@ -326,7 +362,7 @@ def _commands_text():
             f"👤 Account : {saved_login}\n"
             f"🔑 Password: {saved_pass if saved_pass else '(unknown)'}\n"
             f"🆔 UID     : {ctx.uid}\n"
-            f"📱 Device  : {_dev_str(ctx.device)}\n\n"
+            f"📱 Device  : NULL\n\n"
         )
     else:
         head = "⚠️ No account logged in\n\n"
@@ -334,7 +370,7 @@ def _commands_text():
         "📋 Commands available:\n"
         "/login — log in to your account\n"
         "/w spy <id> [old] — check player's game\n"
-        "/status — show current login (with password)\n"
+        "/status — show current login\n"
         "/logout — clear saved session\n"
         "/help — this message"
     )
@@ -357,6 +393,7 @@ def _try_restore_session():
         if isinstance(test,dict) and test.get('code')==1:
             return (l,ctx.uid)
         ctx.token,ctx.uid=old
+    # auto relogin
     try:
         nt,nu,err=login(l,p,None)
     except Exception:
@@ -399,7 +436,7 @@ def cmd_status(msg):
             f"👤 Account : {saved_login or '?'}\n"
             f"🔑 Password: {saved_pass or '(unknown)'}\n"
             f"🆔 UID     : {ctx.uid}\n"
-            f"📱 Device  : {_dev_str(ctx.device)}"
+            f"📱 Device  : NULL"
         )
     else:
         txt = "❌ Not logged in. Use /login."
@@ -411,7 +448,7 @@ def cmd_logout(msg):
     for path in (SESSION_FILE, str(pathlib.Path(os.path.expanduser('~'))/SESSION_FILE)):
         try: os.remove(path)
         except OSError: pass
-    ctx.token=None; ctx.uid=None; ctx.device=None
+    ctx.token=None; ctx.uid=None; ctx.device=DEVICE_ID
     saved_login=saved_pass=saved_device=None
     LOGIN_STATE.pop(msg.chat.id, None)
     bot.send_message(msg.chat.id, "✅ Session cleared.")
@@ -472,7 +509,7 @@ def _do_login(chat_id, login_id, password, device):
         f"👤 Account : {login_id}\n"
         f"🔑 Password: {password}\n"
         f"🆔 UID     : {uid}\n"
-        f"📱 Device  : {_dev_str(ctx.device)}"
+        f"📱 Device  : NULL"
     )
 
 @bot.message_handler(commands=['w'])
@@ -485,54 +522,79 @@ def cmd_w(msg):
     except ValueError:
         bot.send_message(chat_id, "❌ ID must be a number"); return
     old = len(parts)>3 and parts[3].lower()=='old'
-    if not (ctx.token and ctx.uid):
-        bot.send_message(chat_id, "⚠️ Not logged in. /login first, then retry.")
-        return
     threading.Thread(target=_run_spy, args=(chat_id,tid,old), daemon=True).start()
 
 def _run_spy(chat_id,tid,old):
-    try:
-        bot.send_message(chat_id, f"🔍 Checking player {tid}...")
-        res = h_spy_old(tid) if old else h_spy(tid)
-    except Exception as e:
-        tb = traceback.format_exc()
-        print(f"[SPY] player {tid} crashed:\n{tb}")
-        last = tb.strip().splitlines()[-2] if len(tb.strip().splitlines())>1 else ''
-        bot.send_message(chat_id, f"❌ Error: {e}\n{last}")
-        return
-    if not isinstance(res, tuple) or len(res)!=2:
-        bot.send_message(chat_id, f"📊 Player {tid}: unexpected response"); return
-    data,err=res
-    if data==401:
-        bot.send_message(chat_id, "🔐 Session expired. /login then retry."); return
-    if data==403:
-        bot.send_message(chat_id, "⛔ Access denied (403)."); return
-    if data is None:
-        bot.send_message(chat_id, f"📊 Player {tid}: {err or 'offline / no info'}"); return
-    if not isinstance(data, dict):
-        bot.send_message(chat_id, f"📊 Player {tid}: {data}"); return
-    out=f"📊 Player {tid}\n🎮 Game: {data.get('game','?')}"
-    if data.get('server'): out += f"\n🌐 Server: {data['server']}"
-    bot.send_message(chat_id, out)
+    with _lock(chat_id):
+        try:
+            bot.send_message(chat_id, f"🔍 Checking player {tid}...")
+        except Exception as e:
+            print(f"[SPY] send failed: {e}"); return
+
+        # Ensure we're logged in (auto-relogin if broken)
+        if not _ensure_logged_in():
+            bot.send_message(chat_id,
+                "⚠️ Not logged in. Send /login first, then retry /w spy <id>")
+            return
+
+        # Run spy
+        try:
+            res = h_spy_old(tid) if old else h_spy(tid)
+        except Exception as e:
+            tb = traceback.format_exc()
+            print(f"[SPY] player {tid} crashed:\n{tb}")
+            bot.send_message(chat_id, f"❌ Error: {e}")
+            return
+
+        # If 401 came back, try one more relogin then retry
+        if isinstance(res, tuple) and len(res)==2 and res[0]==401:
+            bot.send_message(chat_id, "🔄 Session expired. Re-logging in...")
+            if _auto_relogin():
+                try:
+                    res = h_spy_old(tid) if old else h_spy(tid)
+                except Exception as e:
+                    bot.send_message(chat_id, f"❌ Retry error: {e}")
+                    return
+            else:
+                bot.send_message(chat_id,
+                    "❌ Auto-relogin failed. Send /login to enter credentials manually.")
+                return
+
+        # Format response
+        if not isinstance(res, tuple) or len(res)!=2:
+            bot.send_message(chat_id, f"📊 Player {tid}: unexpected response")
+            return
+        data,err=res
+        if data==401:
+            bot.send_message(chat_id, "🔐 Session expired. /login then retry."); return
+        if data==403:
+            bot.send_message(chat_id, "⛔ Access denied (403)."); return
+        if data is None:
+            bot.send_message(chat_id, f"📊 Player {tid}: {err or 'offline / no info'}"); return
+        if not isinstance(data, dict):
+            bot.send_message(chat_id, f"📊 Player {tid}: {data}"); return
+        out=f"📊 Player {tid}\n🎮 Game: {data.get('game','?')}"
+        if data.get('server'): out += f"\n🌐 Server: {data['server']}"
+        bot.send_message(chat_id, out)
 
 # ==================================================================
 if __name__ == "__main__":
-    print("[WZRD] Starting...")
+    print("[NULL] Starting...")
     try:
         bot.remove_webhook()
-        print("[WZRD] Webhook removed.")
+        print("[NULL] Webhook removed.")
     except Exception as e:
-        print(f"[WZRD] remove_webhook warning: {e}")
+        print(f"[NULL] remove_webhook warning: {e}")
     try:
         me=bot.get_me()
-        print(f"[WZRD] Bot: @{me.username}  (id={me.id})")
+        print(f"[NULL] Bot: @{me.username}  (id={me.id})")
     except Exception as e:
-        print(f"[WZRD] FATAL token/network: {e}")
+        print(f"[NULL] FATAL token/network: {e}")
         sys.exit(1)
     try:
         fetch_engine_versions()
-        print(f"[WZRD] Engine versions: {ENGINE_VERSIONS}")
+        print(f"[NULL] Engine versions: {ENGINE_VERSIONS}")
     except Exception as e:
-        print(f"[WZRD] engine fetch error: {e}")
-    print("[WZRD] Polling... send /start in Telegram.")
+        print(f"[NULL] engine fetch error: {e}")
+    print("[NULL] Polling... send /start in Telegram.")
     bot.infinity_polling(timeout=20, long_polling_timeout=20, skip_pending=True)
