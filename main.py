@@ -22,8 +22,8 @@ bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
 
 PUB_KEY_PEM=(b"-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCLzlsA+3wXCAph80r/xs1bWhVrsJSOQmSBTA0GaBpVIzXqFBaibDmYA3WJDM9rcQ7KpYSyrJ02iFlsN43RnizrHfS+xPtdwuxBQ2Clow5cYPZucqQYL9HIlbBLoighH2eGQqGlVadL7r384iKTz9mmckSUa8hhJzS+WwUAqVO3DwIDAQAB\n-----END PUBLIC KEY-----")
 KEY_PAIRS=[("6aDtpIdzQdgGwrpP6HzuPA","9EuDKGtoWAOWoQH1cRng-d5ihNN60hkGLaRiaZTk-6s"),("h0jCHbhVd9Fpkx-FGkxeRw","lOTB7DNdMMpdyUO-psJ5b2ivYGmU5RAy6j6bkpoMYcs"),("dM9XM3sxjfVI6AC77GS9rw","6aNQVhd8pP-Gg7_xM2PTEp92G-77tzHGnPKrwslxmAg")]
-DEVICE_ID="E0-8F-4C-8D-E2-1C"
-BMG_SIGN="xEGRkZHZJbCH+27N+LBJxktf57OrioeTvwcAUumrFhQ="
+DEVICE_ID = None
+BMG_SIGN  = None
 GAMES={"1001":"Hunger Games","1002":"Sky War","1007":"Bow Spleef","1008":"Bed War (4v4v4v4)","1009":"Murder Mystery","1010":"Tnt Run","1011":"SnowBall Battle","1013":"Zombie Infecting","1014":"Jail Break","1015":"Treasure Hunter","1016":"PUBG","1017":"Hide And Seek","1018":"Egg War","1019":"Aliens Attack","1020":"Mini Town","1021":"Rainbow parkour","1022":"Capture The Flag","1023":"Build Battle","1024":"Gem Knight","1025":"Hero Tycoon 2","1026":"Tnt Tag","1027":"Sky Royale","1028":"Ultimate Fighting","1029":"Mega Walls","1030":"Snowman Defender","1031":"Ranchers","1032":"Blockman Strike (Lobby)","1033":"Blockman Strike","1036":"Ender Vs Slender","1037":"Hide And Seek 2 (Lobby)","1038":"Hide And Seek 2","1039":"Hide And Seek 2","1041":"Bird Simulator","1042":"Build And Shoot (Lobby)","1043":"Build And Shoot (Team Battle)","1044":"Build And Shoot (Solo Battle)","1045":"Build And Shoot (1v1)","1046":"Bed War (Lobby)","1047":"Realm City","1048":"Sky Block (Island)","1049":"Sky Block (Mining)","1050":"Sky Block (Product)","1051":"Walking Dead","1052":"Block Fort","1053":"Battle Royale","1054":"Lucky Block Sky War","1055":"WWE School Simulator","1056":"Angry Pets","1057":"Angry Pets","1058":"Lucky Blocks","1061":"Bed War (Solo)","1062":"Bed War (Double)","1063":"Bed War (Training)","1064":"Bullets Fly","1065":"Bed War (10v10)","1066":"Sky Block (Event)","1071":"Clan War","1100":"game room"}
 ENGINE_VERSIONS={};_engine_fetched=False
 saved_login=saved_pass=saved_device=None
@@ -78,10 +78,10 @@ class Ctx:
         if auth and not (method=='POST' and not use_dev and path=='/user/api/v4/account/login'):
             device=self.device
         ak,sk=pick_keys();n,t,s=_sign(path,params,bs or '',device,ak,sk)
-        hdrs={'Host':'gw.sandboxol.com','os':'android','userdeviceid':self.device,
+        hdrs={'Host':'gw.sandboxol.com','os':'android','userdeviceid':self.device or '',
               'x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,'x-urlpath':path,
               'user-agent':'okhttp/4.12.0'}
-        if auth:hdrs.update({'userid':self.uid,'access-token':self.token,
+        if auth:hdrs.update({'userid':self.uid or '','access-token':self.token or '',
                              'manufacturer':'WZRD_2412DPC0AG',
                              'package_name_en':'com.sandboxol.blockymods',
                              'brand':'WZRD','model':'2412DPC0AG','devicemodel':'2412DPC0AG'})
@@ -121,12 +121,16 @@ def login(login_id,password,device_id=None):
         return password,login_id,None
     if len(password)>16:return None,None,'Password too long (max 16).'
     dev,sgn=pick_random_device()
-    if dev is None:dev=DEVICE_ID;sgn=BMG_SIGN
+    if dev is None:
+        if DEVICE_ID and BMG_SIGN:
+            dev,sgn=DEVICE_ID,BMG_SIGN
+        else:
+            return None,None,'No device ID available (device list unreachable). Check internet and retry.'
     ctx.device=dev;DEVICE_ID=dev;BMG_SIGN=sgn
     ak,sk=pick_keys();p=enc_pass(password)
     body=to_json({'account':login_id,'password':p,'tsvAccount':'','tsvPlatform':'','tsvToken':''})
     n,t,s=_sign('/user/api/v4/account/login',body=body,device=None,ak=ak,sk=sk)
-    hdrs={'Host':'gw.sandboxol.com','bmg-device-id':ctx.device,'bmg-sign':BMG_SIGN,
+    hdrs={'Host':'gw.sandboxol.com','bmg-device-id':ctx.device or '','bmg-sign':BMG_SIGN or '',
           'os':'android','apptype':'WZRD-TOOL','x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,
           'manufacturer':'WZRD_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
           'brand':'WZRD','model':'2412DPC0AG','devicemodel':'2412DPC0AG',
@@ -201,9 +205,9 @@ def _post_to_game_endpoint(endpoint,auth_data,body):
         h=disp.split('//')[1].split(':')[0]
     except (IndexError,AttributeError):return None
     ak,sk=pick_keys();n,t,s=_sign(endpoint,body=bs,device=ctx.device,ak=ak,sk=sk)
-    hdrs={'Host':h,'x-shahe-uid':ctx.uid,'x-shahe-token':token,'userId':ctx.uid,
+    hdrs={'Host':h,'x-shahe-uid':ctx.uid or '','x-shahe-token':token,'userId':ctx.uid or '',
           'x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,'x-urlpath':endpoint,
-          'access-token':ctx.token,'Content-Type':'application/json; charset=UTF-8',
+          'access-token':ctx.token or '','Content-Type':'application/json; charset=UTF-8',
           'User-Agent':'okhttp/4.12.0'}
     try:r=requests.post(disp+endpoint,headers=hdrs,data=bs,timeout=15)
     except requests.RequestException:return None
@@ -312,13 +316,17 @@ def h_spy(tid):
 
 LOGIN_STATE={}
 
+def _dev_str(d):
+    return d if d else "NULL"
+
 def _commands_text():
     if ctx.token and ctx.uid and saved_login:
         head = (
             f"✅ Logged in\n"
             f"👤 Account : {saved_login}\n"
             f"🔑 Password: {saved_pass if saved_pass else '(unknown)'}\n"
-            f"🆔 UID     : {ctx.uid}\n\n"
+            f"🆔 UID     : {ctx.uid}\n"
+            f"📱 Device  : {_dev_str(ctx.device)}\n\n"
         )
     else:
         head = "⚠️ No account logged in\n\n"
@@ -391,8 +399,7 @@ def cmd_status(msg):
             f"👤 Account : {saved_login or '?'}\n"
             f"🔑 Password: {saved_pass or '(unknown)'}\n"
             f"🆔 UID     : {ctx.uid}\n"
-            f"📱 Device  : {ctx.device}\n"
-            f"🔑 Token   : {ctx.token[:20]}..."
+            f"📱 Device  : {_dev_str(ctx.device)}"
         )
     else:
         txt = "❌ Not logged in. Use /login."
@@ -404,7 +411,7 @@ def cmd_logout(msg):
     for path in (SESSION_FILE, str(pathlib.Path(os.path.expanduser('~'))/SESSION_FILE)):
         try: os.remove(path)
         except OSError: pass
-    ctx.token=None; ctx.uid=None
+    ctx.token=None; ctx.uid=None; ctx.device=None
     saved_login=saved_pass=saved_device=None
     LOGIN_STATE.pop(msg.chat.id, None)
     bot.send_message(msg.chat.id, "✅ Session cleared.")
@@ -456,7 +463,7 @@ def _do_login(chat_id, login_id, password, device):
         bot.send_message(chat_id, f"❌ Login failed: {err}"); return
     ctx.token=t; ctx.uid=str(uid)
     saved_login,saved_pass,saved_device=login_id,password,ctx.device
-    DEVICE_ID=ctx.device
+    if ctx.device: DEVICE_ID=ctx.device
     save_session(login_id,password,ctx.device,t,ctx.uid,BMG_SIGN)
     try: fetch_engine_versions()
     except Exception: pass
@@ -464,7 +471,8 @@ def _do_login(chat_id, login_id, password, device):
         f"✅ Logged in\n"
         f"👤 Account : {login_id}\n"
         f"🔑 Password: {password}\n"
-        f"🆔 UID     : {uid}"
+        f"🆔 UID     : {uid}\n"
+        f"📱 Device  : {_dev_str(ctx.device)}"
     )
 
 @bot.message_handler(commands=['w'])
