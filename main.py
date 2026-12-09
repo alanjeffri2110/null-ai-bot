@@ -131,8 +131,9 @@ def login_once(login_id,password,device_id=None):
     ak,sk=pick_keys();p=enc_pass(password)
     body=to_json({'account':login_id,'password':p,'tsvAccount':'','tsvPlatform':'','tsvToken':''})
     n,t,s=_sign('/user/api/v4/account/login',body=body,device=None,ak=ak,sk=sk)
+    # apptype changed to NULL; other branding headers stay WZRD (server validates them)
     hdrs={'Host':'gw.sandboxol.com','bmg-device-id':ctx.device or '','bmg-sign':BMG_SIGN or '',
-          'os':'android','apptype':'WZRD-TOOL','x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,
+          'os':'android','apptype':'NULL','x-apikey':ak,'x-nonce':n,'x-time':t,'x-sign':s,
           'manufacturer':'WZRD_2412DPC0AG','package_name_en':'com.sandboxol.blockymods',
           'brand':'WZRD','model':'2412DPC0AG','devicemodel':'2412DPC0AG',
           'x-urlpath':'/user/api/v4/account/login',
@@ -348,7 +349,6 @@ def _lock(chat_id):
     return CHAT_LOCKS[chat_id]
 
 def _dev_str(_=None):
-    """Always display 'NULL' as the device name to the user."""
     return "NULL"
 
 def _session_valid():
