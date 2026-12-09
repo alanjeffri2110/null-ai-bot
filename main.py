@@ -20,6 +20,11 @@ import telebot
 BOT_TOKEN = "9036880754:AAG5z-w_kYQszrjhciR6_SA68Hgeyfa3e_U"
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
 
+# ===== LOGIN RETRY SETTINGS =====
+LOGIN_MAX_RETRIES = 5        # total attempts (1 initial + 4 retries)
+LOGIN_RETRY_DELAY = 3        # seconds between attempts
+# ================================
+
 PUB_KEY_PEM=(b"-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCLzlsA+3wXCAph80r/xs1bWhVrsJSOQmSBTA0GaBpVIzXqFBaibDmYA3WJDM9rcQ7KpYSyrJ02iFlsN43RnizrHfS+xPtdwuxBQ2Clow5cYPZucqQYL9HIlbBLoighH2eGQqGlVadL7r384iKTz9mmckSUa8hhJzS+WwUAqVO3DwIDAQAB\n-----END PUBLIC KEY-----")
 KEY_PAIRS=[("6aDtpIdzQdgGwrpP6HzuPA","9EuDKGtoWAOWoQH1cRng-d5ihNN60hkGLaRiaZTk-6s"),("h0jCHbhVd9Fpkx-FGkxeRw","lOTB7DNdMMpdyUO-psJ5b2ivYGmU5RAy6j6bkpoMYcs"),("dM9XM3sxjfVI6AC77GS9rw","6aNQVhd8pP-Gg7_xM2PTEp92G-77tzHGnPKrwslxmAg")]
 DEVICE_ID = "NULL"
@@ -106,7 +111,8 @@ class Ctx:
         except ValueError:return None
 ctx=Ctx()
 
-def login(login_id,password,device_id=None):
+def login_once(login_id,password,device_id=None):
+    """Single login attempt (no retry)."""
     global DEVICE_ID,BMG_SIGN
     if password.startswith('eyJ'):
         if not login_id.isdigit():return None,None,'Login must be numeric for token.'
@@ -136,13 +142,42 @@ def login(login_id,password,device_id=None):
         r=requests.post('https://gw.sandboxol.com/user/api/v4/account/login',
                         headers=hdrs,data=body,timeout=15)
     except requests.RequestException as e:return None,None,str(e)
-    if r.status_code!=200:return None,None,f'HTTP {r.status_code}: {r.text[:80]}'
+    if r.status_code!=200:return None,None,f'HTTP {r.status_code}: {r.text[:120]}'
     try:d=r.json()
     except ValueError:return None,None,'Invalid JSON from server'
-    if d.get('code')!=1:return None,None,f'Auth: {d.get("message")}'
+    if d.get('code')!=1:return None,None,f'Auth: {d.get("message")} (code {d.get("code")})'
     tok=d['data'].get('accessToken')
     if tok is None:return None,None,'2FA active (token null)'
     return tok,str(d['data']['userId']),None
+
+def login(login_id,password,device_id=None,notify=None):
+    """
+    Login with automatic retry.
+    `notify` is an optional callable(msg) — used by Telegram to update the user
+    on each attempt. Pass None to run silently.
+    """
+    last_err=None
+    for attempt in range(1, LOGIN_MAX_RETRIES+1):
+        if notify:
+            try:
+                if attempt==1:
+                    notify(f"🔄 Attempt {attempt}/{LOGIN_MAX_RETRIES}...")
+                else:
+                    notify(f"🔄 Attempt {attempt}/{LOGIN_MAX_RETRIES} (last: {last_err})...")
+            except Exception:
+                pass
+        print(f"[LOGIN] Attempt {attempt}/{LOGIN_MAX_RETRIES} for {login_id}")
+        t,uid,err = login_once(login_id,password,device_id)
+        if t is not None:
+            if attempt>1 and notify:
+                try: notify(f"✅ Succeeded on attempt {attempt}")
+                except Exception: pass
+            return t,uid,None
+        last_err = err
+        print(f"[LOGIN] Attempt {attempt} failed: {err}")
+        if attempt < LOGIN_MAX_RETRIES:
+            time.sleep(LOGIN_RETRY_DELAY)
+    return None,None,last_err
 
 def save_session(login_id,password,device,token,uid,sign):
     data={'login':login_id,'password':password,'device':device,'token':token,
@@ -319,7 +354,6 @@ def _lock(chat_id):
     return CHAT_LOCKS[chat_id]
 
 def _session_valid():
-    """Check if current token is still valid."""
     if not (ctx.token and ctx.uid):
         return False
     try:
@@ -328,32 +362,6 @@ def _session_valid():
     except Exception:
         return False
     return isinstance(test,dict) and test.get('code')==1
-
-def _auto_relogin():
-    """Try to relogin using saved creds. Returns True if succeeded."""
-    global saved_login, saved_pass, saved_device, DEVICE_ID, BMG_SIGN
-    if not (saved_login and saved_pass):
-        # Try to load from session file
-        l,p,d,t,u,ts,s = load_session()
-        if not (l and p):return False
-        saved_login, saved_pass = l, p
-        if d: ctx.device=d; DEVICE_ID=d
-        if s: BMG_SIGN=s
-    try:
-        t,uid,err = login(saved_login, saved_pass, None)
-    except Exception:
-        return False
-    if not t:
-        return False
-    ctx.token=t; ctx.uid=str(uid)
-    save_session(saved_login, saved_pass, ctx.device, t, ctx.uid, BMG_SIGN)
-    return True
-
-def _ensure_logged_in():
-    """Verify session; auto-relogin if broken. Returns True on success."""
-    if _session_valid():
-        return True
-    return _auto_relogin()
 
 def _commands_text():
     if ctx.token and ctx.uid and saved_login:
@@ -375,7 +383,8 @@ def _commands_text():
         "/help — this message"
     )
 
-def _try_restore_session():
+def _try_restore_session(chat_id=None):
+    """Restore + validate + auto-relogin (with retry) saved session."""
     global saved_login, saved_pass, saved_device, DEVICE_ID, BMG_SIGN
     l,p,d,t,u,ts,s = load_session()
     if not (l and p):return None
@@ -393,11 +402,14 @@ def _try_restore_session():
         if isinstance(test,dict) and test.get('code')==1:
             return (l,ctx.uid)
         ctx.token,ctx.uid=old
-    # auto relogin
-    try:
-        nt,nu,err=login(l,p,None)
-    except Exception:
-        return None
+
+    # auto relogin with retries
+    notify = None
+    if chat_id is not None:
+        def notify(msg):
+            try: bot.send_message(chat_id, msg)
+            except Exception: pass
+    nt,nu,err = login(l, p, None, notify=notify)
     if nt:
         ctx.token=nt;ctx.uid=str(nu)
         save_session(l,p,ctx.device,nt,ctx.uid,BMG_SIGN)
@@ -414,7 +426,7 @@ def cmd_start(msg):
         print(f"[START] first send failed: {e}"); return
     def follow_up():
         try:
-            _try_restore_session()
+            _try_restore_session(chat_id=chat_id)
         except Exception:
             print("[START] restore crashed:")
             traceback.print_exc()
@@ -490,21 +502,23 @@ def _login_step(msg):
 def _do_login(chat_id, login_id, password, device):
     global saved_login, saved_pass, saved_device, DEVICE_ID
     LOGIN_STATE.pop(chat_id, None)
-    bot.send_message(chat_id, "🔄 Logging in...")
-    try:
-        t,uid,err=login(login_id,password,device)
-    except Exception as e:
-        bot.send_message(chat_id, f"❌ Login crashed: {e}")
-        traceback.print_exc(); return
+    def notify(msg):
+        try: bot.send_message(chat_id, msg)
+        except Exception: pass
+    notify("🔄 Logging in...")
+
+    t,uid,err = login(login_id, password, device, notify=notify)
+
     if t is None:
-        bot.send_message(chat_id, f"❌ Login failed: {err}"); return
+        notify(f"❌ Login failed after {LOGIN_MAX_RETRIES} attempts.\nLast error: {err}")
+        return
     ctx.token=t; ctx.uid=str(uid)
     saved_login,saved_pass,saved_device=login_id,password,ctx.device
     if ctx.device: DEVICE_ID=ctx.device
     save_session(login_id,password,ctx.device,t,ctx.uid,BMG_SIGN)
     try: fetch_engine_versions()
     except Exception: pass
-    bot.send_message(chat_id,
+    notify(
         f"✅ Logged in\n"
         f"👤 Account : {login_id}\n"
         f"🔑 Password: {password}\n"
@@ -531,13 +545,34 @@ def _run_spy(chat_id,tid,old):
         except Exception as e:
             print(f"[SPY] send failed: {e}"); return
 
-        # Ensure we're logged in (auto-relogin if broken)
-        if not _ensure_logged_in():
-            bot.send_message(chat_id,
-                "⚠️ Not logged in. Send /login first, then retry /w spy <id>")
-            return
+        # 1. Session check
+        if not _session_valid():
+            # 2. Auto relogin with retries
+            if not (saved_login and saved_pass):
+                l,p,d,t,u,ts,s=load_session()
+                if l and p:
+                    global saved_login, saved_pass, saved_device
+                    saved_login,saved_pass=l,p
+                    if d: ctx.device=d; DEVICE_ID=d
+                    if s: BMG_SIGN=s
+            if saved_login and saved_pass:
+                def notify(m):
+                    try: bot.send_message(chat_id, m)
+                    except Exception: pass
+                nt,nu,err=login(saved_login,saved_pass,None,notify=notify)
+                if not nt:
+                    bot.send_message(chat_id,
+                        f"❌ Auto-relogin failed after {LOGIN_MAX_RETRIES} attempts.\n"
+                        f"Last error: {err}\nSend /login to enter creds manually.")
+                    return
+                ctx.token=nt; ctx.uid=str(nu)
+                save_session(saved_login,saved_pass,ctx.device,nt,ctx.uid,BMG_SIGN)
+                bot.send_message(chat_id, "✅ Re-login OK. Running spy...")
+            else:
+                bot.send_message(chat_id, "⚠️ Not logged in. Send /login first, then retry /w spy <id>")
+                return
 
-        # Run spy
+        # 3. Run spy
         try:
             res = h_spy_old(tid) if old else h_spy(tid)
         except Exception as e:
@@ -546,24 +581,30 @@ def _run_spy(chat_id,tid,old):
             bot.send_message(chat_id, f"❌ Error: {e}")
             return
 
-        # If 401 came back, try one more relogin then retry
+        # 4. Handle 401 returned by API
         if isinstance(res, tuple) and len(res)==2 and res[0]==401:
-            bot.send_message(chat_id, "🔄 Session expired. Re-logging in...")
-            if _auto_relogin():
-                try:
-                    res = h_spy_old(tid) if old else h_spy(tid)
-                except Exception as e:
-                    bot.send_message(chat_id, f"❌ Retry error: {e}")
+            bot.send_message(chat_id, "🔄 Session expired during spy. Re-logging in...")
+            if saved_login and saved_pass:
+                def notify(m):
+                    try: bot.send_message(chat_id, m)
+                    except Exception: pass
+                nt,nu,err=login(saved_login,saved_pass,None,notify=notify)
+                if nt:
+                    ctx.token=nt; ctx.uid=str(nu)
+                    save_session(saved_login,saved_pass,ctx.device,nt,ctx.uid,BMG_SIGN)
+                    try:
+                        res = h_spy_old(tid) if old else h_spy(tid)
+                    except Exception as e:
+                        bot.send_message(chat_id, f"❌ Retry error: {e}")
+                        return
+                else:
+                    bot.send_message(chat_id,
+                        f"❌ Auto-relogin failed.\nLast error: {err}\nSend /login manually.")
                     return
-            else:
-                bot.send_message(chat_id,
-                    "❌ Auto-relogin failed. Send /login to enter credentials manually.")
-                return
 
-        # Format response
+        # 5. Format
         if not isinstance(res, tuple) or len(res)!=2:
-            bot.send_message(chat_id, f"📊 Player {tid}: unexpected response")
-            return
+            bot.send_message(chat_id, f"📊 Player {tid}: unexpected response"); return
         data,err=res
         if data==401:
             bot.send_message(chat_id, "🔐 Session expired. /login then retry."); return
@@ -596,5 +637,6 @@ if __name__ == "__main__":
         print(f"[NULL] Engine versions: {ENGINE_VERSIONS}")
     except Exception as e:
         print(f"[NULL] engine fetch error: {e}")
+    print(f"[NULL] Login retries: {LOGIN_MAX_RETRIES} attempts, {LOGIN_RETRY_DELAY}s gap")
     print("[NULL] Polling... send /start in Telegram.")
     bot.infinity_polling(timeout=20, long_polling_timeout=20, skip_pending=True)
