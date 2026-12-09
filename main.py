@@ -21,8 +21,8 @@ BOT_TOKEN = "9036880754:AAG5z-w_kYQszrjhciR6_SA68Hgeyfa3e_U"
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
 
 # ===== LOGIN RETRY SETTINGS =====
-LOGIN_MAX_RETRIES = 5        # total attempts (1 initial + 4 retries)
-LOGIN_RETRY_DELAY = 3        # seconds between attempts
+LOGIN_MAX_RETRIES = 5
+LOGIN_RETRY_DELAY = 3
 # ================================
 
 PUB_KEY_PEM=(b"-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCLzlsA+3wXCAph80r/xs1bWhVrsJSOQmSBTA0GaBpVIzXqFBaibDmYA3WJDM9rcQ7KpYSyrJ02iFlsN43RnizrHfS+xPtdwuxBQ2Clow5cYPZucqQYL9HIlbBLoighH2eGQqGlVadL7r384iKTz9mmckSUa8hhJzS+WwUAqVO3DwIDAQAB\n-----END PUBLIC KEY-----")
@@ -112,7 +112,6 @@ class Ctx:
 ctx=Ctx()
 
 def login_once(login_id,password,device_id=None):
-    """Single login attempt (no retry)."""
     global DEVICE_ID,BMG_SIGN
     if password.startswith('eyJ'):
         if not login_id.isdigit():return None,None,'Login must be numeric for token.'
@@ -151,11 +150,6 @@ def login_once(login_id,password,device_id=None):
     return tok,str(d['data']['userId']),None
 
 def login(login_id,password,device_id=None,notify=None):
-    """
-    Login with automatic retry.
-    `notify` is an optional callable(msg) — used by Telegram to update the user
-    on each attempt. Pass None to run silently.
-    """
     last_err=None
     for attempt in range(1, LOGIN_MAX_RETRIES+1):
         if notify:
@@ -384,7 +378,6 @@ def _commands_text():
     )
 
 def _try_restore_session(chat_id=None):
-    """Restore + validate + auto-relogin (with retry) saved session."""
     global saved_login, saved_pass, saved_device, DEVICE_ID, BMG_SIGN
     l,p,d,t,u,ts,s = load_session()
     if not (l and p):return None
@@ -403,7 +396,6 @@ def _try_restore_session(chat_id=None):
             return (l,ctx.uid)
         ctx.token,ctx.uid=old
 
-    # auto relogin with retries
     notify = None
     if chat_id is not None:
         def notify(msg):
@@ -539,19 +531,17 @@ def cmd_w(msg):
     threading.Thread(target=_run_spy, args=(chat_id,tid,old), daemon=True).start()
 
 def _run_spy(chat_id,tid,old):
+    global saved_login, saved_pass, saved_device, DEVICE_ID, BMG_SIGN
     with _lock(chat_id):
         try:
             bot.send_message(chat_id, f"🔍 Checking player {tid}...")
         except Exception as e:
             print(f"[SPY] send failed: {e}"); return
 
-        # 1. Session check
         if not _session_valid():
-            # 2. Auto relogin with retries
             if not (saved_login and saved_pass):
                 l,p,d,t,u,ts,s=load_session()
                 if l and p:
-                    global saved_login, saved_pass, saved_device
                     saved_login,saved_pass=l,p
                     if d: ctx.device=d; DEVICE_ID=d
                     if s: BMG_SIGN=s
@@ -572,7 +562,6 @@ def _run_spy(chat_id,tid,old):
                 bot.send_message(chat_id, "⚠️ Not logged in. Send /login first, then retry /w spy <id>")
                 return
 
-        # 3. Run spy
         try:
             res = h_spy_old(tid) if old else h_spy(tid)
         except Exception as e:
@@ -581,7 +570,6 @@ def _run_spy(chat_id,tid,old):
             bot.send_message(chat_id, f"❌ Error: {e}")
             return
 
-        # 4. Handle 401 returned by API
         if isinstance(res, tuple) and len(res)==2 and res[0]==401:
             bot.send_message(chat_id, "🔄 Session expired during spy. Re-logging in...")
             if saved_login and saved_pass:
@@ -602,7 +590,6 @@ def _run_spy(chat_id,tid,old):
                         f"❌ Auto-relogin failed.\nLast error: {err}\nSend /login manually.")
                     return
 
-        # 5. Format
         if not isinstance(res, tuple) or len(res)!=2:
             bot.send_message(chat_id, f"📊 Player {tid}: unexpected response"); return
         data,err=res
